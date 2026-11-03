@@ -10,7 +10,7 @@ use riff_catalog_core::{RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
 use crate::queries::QueryArgs;
-use crate::{admission, claims_cmd, queries, view_cmd};
+use crate::{admission, claims_cmd, node_diff, queries, view_cmd};
 
 #[derive(Subcommand)]
 pub enum CoreCommand {
@@ -68,7 +68,8 @@ pub enum CoreCommand {
         #[command(flatten)]
         query: QueryFlags,
     },
-    /// Per-dimension comparison between two selections.
+    /// Per-dimension comparison between two selections; with `--nodes`, node
+    /// by node.
     Diff {
         left: String,
         right: String,
@@ -77,6 +78,14 @@ pub enum CoreCommand {
         /// Restrict to one unit name (e.g. a function).
         #[arg(long)]
         name: Option<String>,
+        /// Say which nodes differ. Recomputes per-node digests from the stored
+        /// graphs under bound keys and pairs nodes by key.
+        #[arg(long)]
+        nodes: bool,
+        /// With `--nodes`: the dimensions to compare, such as `names-blind`
+        /// or `structure+types` (default: every dimension the units have).
+        #[arg(long, requires = "nodes")]
+        facet: Option<String>,
     },
     /// The corpus root: a canonical, order-independent merkle root over the
     /// corpus's distinct facet addresses, the commitment conditional claims
@@ -306,8 +315,12 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
         CoreCommand::Overlap { left, right, query } => {
             queries::overlap(corpus, &query.into_query_args(), &left, &right, json)
         }
-        CoreCommand::Diff { left, right, unit, name } => {
-            queries::diff(corpus, &unit, &left, &right, name.as_deref(), json)
+        CoreCommand::Diff { left, right, unit, name, nodes, facet } => {
+            if nodes {
+                node_diff::run(corpus, &unit, &left, &right, name.as_deref(), facet.as_deref(), json)
+            } else {
+                queries::diff(corpus, &unit, &left, &right, name.as_deref(), json)
+            }
         }
         CoreCommand::Root { unit, mode, check } => {
             queries::root(corpus, unit.as_deref(), mode.as_deref(), check.as_deref(), json)

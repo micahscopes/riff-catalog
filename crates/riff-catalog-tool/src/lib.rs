@@ -13,6 +13,7 @@ pub mod commands;
 pub mod corpus;
 pub mod declarations;
 pub mod facet;
+pub mod node_diff;
 pub mod queries;
 pub mod table;
 pub mod view_cmd;

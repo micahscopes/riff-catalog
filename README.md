@@ -66,13 +66,44 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `add` | stores unit files under a world; adding a file again replaces what it stored before |
 | `bucket` | groups units that have the same address at a facet |
 | `overlap` | lists the addresses two selections share |
-| `diff` | compares two selections bin by bin |
+| `diff` | compares two selections bin by bin; with `--nodes`, lists the nodes that differ |
 | `root` | one hash for everything stored, whatever the order it was added in |
 | `recipes`, `declaration` | lists recipes; prints a declaration, or drafts one from example units |
 | `view` | applies a saved graph transform and stores the results |
 | `claim`, `attest` | records that two addresses are equivalent, or that one has a property, with the evidence |
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
+
+### Where two units differ
+
+```sh
+riffcat-core diff left right --unit calc-expr --nodes [--facet names-blind] [--name scale]
+```
+
+```
+name    node                              change           dimensions  cycle
+------  --------------------------------  ---------------  ----------  -----
+offset  entity:calc.node offset root      reached content  constants
+offset  entity:calc.node offset root/rhs  own facts        constants
+```
+
+Units with the same name are paired, and so are nodes with the same key. Per-node digests are not stored, so they
+are recomputed from the stored graphs under bound keys, after checking that the recomputed whole-graph digests
+equal the stored ones. A node is listed as:
+
+- `own facts`: its own facts differ in a compared dimension;
+- `own links`: its outgoing child or dependency links differ (a child added, removed or moved);
+- `reached content`: neither of those, but something below it differs.
+
+Limits:
+
+- A node listed for its own change may also have changed below it; the digests cannot say.
+- The `cycle` column gives the size of the cycle group a node is in. The digests cannot say which member of a group
+  changed.
+- Edges outside the recursive fold (call, reference, data, control) have no per-node digest. They are compared as
+  counts and listed as `edge only in A`, `edge only in B` or `edge count`.
+- Nodes are paired by key, so the comparison means something only when the recipe's keys do not depend on the world
+  a unit came from.
 
 ## Use it from Rust
 

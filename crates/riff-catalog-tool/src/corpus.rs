@@ -310,6 +310,18 @@ impl Corpus {
         unit: Option<&str>,
         name: Option<&str>,
     ) -> Result<Vec<GraphRow>> {
+        self.graph_rows_where(level, unit, name, |row| matches_graph_selector(row, selector))
+    }
+
+    /// Like [`Corpus::graph_rows`], keeping the graph records `keep` accepts
+    /// instead of those a selector matches.
+    pub fn graph_rows_where(
+        &self,
+        level: &str,
+        unit: Option<&str>,
+        name: Option<&str>,
+        keep: impl Fn(&GraphRow) -> bool,
+    ) -> Result<Vec<GraphRow>> {
         let mut rows = Vec::new();
         let level_marker = format!("\"level\":{}", serde_json::to_string(level)?);
         let unit_marker = unit
@@ -376,7 +388,7 @@ impl Corpus {
                     graph_key,
                     graph,
                 };
-                if matches_graph_selector(&row, selector) {
+                if keep(&row) {
                     rows.push(row);
                 }
             }
