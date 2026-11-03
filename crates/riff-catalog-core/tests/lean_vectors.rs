@@ -8,6 +8,9 @@
 //! Run explicitly to (re)generate the corpus:
 //!   cargo test -p riff-catalog-core --test lean_vectors -- --ignored --nocapture
 //!
+//! An ordinary test in this file checks the other direction: the committed
+//! corpus must be what the engine produces now.
+//!
 //! The corpus is emitted in a deliberately regular JSON shape so the Lean side
 //! can parse it with a tiny purpose-built reader (no JSON dependency in Lean).
 //! Each graph is described as a list of build "ops" (the same calls a producer
@@ -17,8 +20,8 @@
 //! riffcat actually ships.
 
 use riff_catalog_core::{
-    AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey, Facet, Graph, GraphKey,
-    HashPolicy, NodeKey, Keys, digest_graph, facet_address, joint_digests,
+    AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey, Facet,
+    Graph, GraphKey, HashPolicy, Keys, NodeKey, digest_graph, facet_address, joint_digests,
 };
 
 const VECTORS_PATH: &str = "../../lean/golden/vectors.json";
@@ -603,9 +606,9 @@ fn build_graph(v: &Vector) -> (GraphKey, Graph) {
     (gk, g)
 }
 
-#[test]
-#[ignore = "run explicitly to regenerate lean/golden/vectors.json"]
-fn dump_lean_vectors() {
+/// The contents of `lean/golden/vectors.json` as the engine produces them now,
+/// and the number of test graphs in it.
+fn render_vectors() -> (String, usize) {
     let mut json = String::new();
     json.push_str("{\n");
     json.push_str(&format!(
@@ -701,7 +704,9 @@ fn dump_lean_vectors() {
                 // above reach only through the refinement over all edges.
                 let digests_json = |d: &DimensionDigests| -> String {
                     d.iter()
-                        .map(|(dim, h)| format!(r#"{{"dim":"{}","digest":"{}"}}"#, dim.as_str(), h.to_hex()))
+                        .map(|(dim, h)| {
+                            format!(r#"{{"dim":"{}","digest":"{}"}}"#, dim.as_str(), h.to_hex())
+                        })
                         .collect::<Vec<_>>()
                         .join(", ")
                 };
@@ -726,8 +731,11 @@ fn dump_lean_vectors() {
                     .components
                     .iter()
                     .map(|component| {
-                        let members: Vec<String> =
-                            component.members.iter().map(|m| format!("\"{}\"", esc(&m.canonical_key()))).collect();
+                        let members: Vec<String> = component
+                            .members
+                            .iter()
+                            .map(|m| format!("\"{}\"", esc(&m.canonical_key())))
+                            .collect();
                         format!(
                             r#"{{"index":{},"members":[{}],"digests":[{}]}}"#,
                             component.component_index,
@@ -760,6 +768,30 @@ fn dump_lean_vectors() {
     json.push_str(&vector_jsons.join(",\n"));
     json.push_str("\n  ]\n}\n");
 
+    (json, vectors.len())
+}
+
+#[test]
+#[ignore = "run explicitly to regenerate lean/golden/vectors.json"]
+fn dump_lean_vectors() {
+    let (json, count) = render_vectors();
     std::fs::write(VECTORS_PATH, json).expect("write vectors.json");
-    eprintln!("wrote {} vectors to {}", vectors.len(), VECTORS_PATH);
+    eprintln!("wrote {} vectors to {}", count, VECTORS_PATH);
+}
+
+/// The Lean check compares Lean with the committed file, not with the engine.
+/// This is the other half: the engine must still produce the committed file, so
+/// that a change to any digest on these graphs fails `cargo test` and is
+/// accepted only by regenerating the file (`lean/scripts/regen-vectors.sh`) and
+/// running `lake exe check`, which then compares the new values with Lean's.
+#[test]
+fn the_committed_lean_vectors_are_what_the_engine_produces() {
+    let (json, _) = render_vectors();
+    let committed = std::fs::read_to_string(VECTORS_PATH).expect("lean/golden/vectors.json");
+    assert!(
+        json == committed,
+        "lean/golden/vectors.json no longer matches the engine's digests on the Lean test graphs. If the change is \
+         intended, run lean/scripts/regen-vectors.sh and then `lake exe check` in lean/; the Lean implementation \
+         must agree with the new values."
+    );
 }

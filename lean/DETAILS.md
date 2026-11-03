@@ -235,7 +235,11 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
 
 - Byte equality on the test graphs is evidence about those graphs only.
 - The check compares Lean with the committed `vectors.json`, not with a running Rust engine. It
-  does not read the file's `schema_version` or `magic` entries.
+  does not read the file's `schema_version` or `magic` entries. The other half is a Rust test,
+  `the_committed_lean_vectors_are_what_the_engine_produces` in
+  `crates/riff-catalog-core/tests/lean_vectors.rs`: `cargo test` fails when the engine's digests on
+  these graphs no longer match the committed file, and the file is brought up to date only by
+  regenerating it and running `lake exe check`.
 - The test graphs are small: at most 3 nodes, and cycles only of length 2. None has a field in the
   structure dimension (only node kinds). They use one recipe name, node keys of the `entity` kind
   only (not `derived`), edge roles `reference`, `dependency`, `call` and `origin` only (not

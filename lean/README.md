@@ -31,11 +31,13 @@ All of it must match the Rust output byte for byte. The Rust output is the file 
 ## What it does not show
 
 - It is evidence about those 11 graphs only. They are small: at most three nodes.
-- It compares against the saved file, not a running Rust engine. After changing the hashing in Rust, regenerate
-  the file:
+- It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
+  engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is
+  regenerated, and then this check says whether Lean agrees with the new values:
 
   ```sh
   lean/scripts/regen-vectors.sh
+  (cd lean && lake exe check)
   ```
 
 ## Laws
