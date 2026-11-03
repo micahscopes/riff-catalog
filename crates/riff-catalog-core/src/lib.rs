@@ -34,8 +34,8 @@ pub use dimension::Dimension;
 pub use error::CatalogError;
 pub use graph::{ChildEdge, Edge, EdgeRole, Field, Graph, GraphSink, Node};
 pub use hash::{
-    ComponentHash, DigestRequest, DigestResult, DimensionDigests, GraphHashes, NodeHashes,
-    digest_graph,
+    ComponentEdge, ComponentHash, DigestRequest, DigestResult, DimensionDigests, GraphHashes,
+    LinkRole, NodeHashes, digest_graph,
 };
 pub use index::{
     DigestIndex, DigestIndexEntry, FacetIndex, FacetIndexEntry, LookupRequest, LookupResult,

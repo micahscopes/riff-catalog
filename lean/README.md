@@ -15,22 +15,23 @@ lake exe check
 The first run builds for a few minutes. A passing run ends with:
 
 ```
-lockstep: 857 checks PASS, 0 FAIL
+lockstep: 1059 checks PASS, 0 FAIL
 ```
 
 ## What it checks
 
-- 11 small test graphs, each hashed with bound keys and with free keys.
+- 12 small test graphs, each hashed with bound keys and with free keys.
 - For each: the hash per bin, the bare-shape hash, and the addresses of four facets.
-- For each node: its own-facts digest, the digest of everything it reaches, and its component's digests; and for
-  each component, its members and digests.
+- For each node: its own-facts digest, the digest of everything it reaches, its component's digests, and
+  its component's position; for each component, its members and digests; and the edges between
+  components.
 - The Lean version of BLAKE3 against known values and against the Rust `blake3` crate.
 
 All of it must match the Rust output byte for byte. The Rust output is the file `golden/vectors.json`.
 
 ## What it does not show
 
-- It is evidence about those 11 graphs only. They are small: at most three nodes.
+- It is evidence about those 12 graphs only. They are small: at most five nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is
   regenerated, and then this check says whether Lean agrees with the new values:

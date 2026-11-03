@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use crate::graph::{Graph, Node};
+use crate::hash::LinkRole;
 use crate::key::NodeKey;
 
 pub(crate) struct ChildRef<'g> {
@@ -16,10 +17,10 @@ pub(crate) struct ChildRef<'g> {
 }
 
 /// A recursive edge: a child edge (role "child", real ordinal) or a
-/// Dependency-role edge (role "dependency", ordinal 0). The role string
+/// Dependency-role edge (role "dependency", ordinal 0). The role
 /// disambiguates the defaulted ordinal.
 pub(crate) struct RecEdge<'g> {
-    pub role: &'static str,
+    pub role: LinkRole,
     pub label: &'g str,
     pub ordinal: u32,
     pub src: u32,
@@ -71,7 +72,7 @@ impl<'g> IndexedGraph<'g> {
         for (parent, list) in children.iter().enumerate() {
             for child in list {
                 recursive.push(RecEdge {
-                    role: "child",
+                    role: LinkRole::Child,
                     label: child.label,
                     ordinal: child.ordinal,
                     src: parent as u32,
@@ -82,7 +83,7 @@ impl<'g> IndexedGraph<'g> {
         for edge in &graph.edges {
             if edge.role.is_recursive() {
                 recursive.push(RecEdge {
-                    role: "dependency",
+                    role: LinkRole::Dependency,
                     label: edge.label.as_str(),
                     ordinal: 0,
                     src: ids[&edge.source],

@@ -62,33 +62,36 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 857 checks PASS, 0 FAIL
+lockstep: 1059 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-857 is the count on this tree. It changes when the test graphs or the comparisons change.
+1059 is the count on this tree. It changes when the test graphs or the comparisons change.
 
 ## What the check covers
 
-The test graphs are the 11 vectors in `golden/vectors.json`. Each is hashed under two policies
-(recipe `test/1`; keys `bound` and keys `free`), which gives 22 results.
+The test graphs are the 12 vectors in `golden/vectors.json`. Each is hashed under two policies
+(recipe `test/1`; keys `bound` and keys `free`), which gives 24 results.
 
 | Compared | Checks |
 | --- | --- |
 | BLAKE3 against the 8 values baked into `Hash/Blake3Test.lean` (one check for all 8) | 1 |
 | BLAKE3 against the Rust `blake3` crate, 8 input lengths | 8 |
 | policy ids | 2 |
-| `graph.full` digest, 5 dimensions x 22 results | 110 |
-| bare-shape digest | 22 |
-| `mixed_pairs` mask | 22 |
-| number of stored joint digests | 22 |
+| `graph.full` digest, 5 dimensions x 24 results | 120 |
+| bare-shape digest | 24 |
+| `mixed_pairs` mask | 24 |
+| number of stored joint digests | 24 |
 | each stored joint digest | 32 |
-| facets, 4 per result (88), 4 checks each | 352 |
-| number of nodes, 22 results | 22 |
-| per node: own-facts digests, reached-content digests, component digests (50 nodes x 3) | 150 |
-| number of components, 22 results | 22 |
-| per component: members, digests (46 components x 2) | 92 |
-| total | 857 |
+| facets, 4 per result (96), 4 checks each | 384 |
+| number of nodes, 24 results | 24 |
+| per node: own-facts digests, reached-content digests, component digests (60 nodes x 3) | 180 |
+| per node: position of its component (60 nodes) | 60 |
+| number of components, 24 results | 24 |
+| per component: members, digests (52 components x 2) | 104 |
+| edges between components: the whole list, in order, 24 results | 24 |
+| every such edge goes to a lower component index, 24 results | 24 |
+| total | 1059 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
@@ -98,7 +101,9 @@ needed; the address digest.
 The test graphs: `empty`; `single_node`; `golden_fixture` (parent, child, `reference` edge);
 `dup_children_1_2` and `dup_children_2_1` (a parent with two children under the same label and
 ordinal, constants 1, 2 versus 2, 1); `dep_cycle` and `symmetric_scc_with_tail` (2-cycles of
-`dependency` edges, the second with an edge leaving the cycle); `mixed_values` (text, negative
+`dependency` edges, the second with an edge leaving the cycle); `two_cycles_chained` (two
+2-cycles joined by three `dependency` edges, one of them repeated, under a root with a child in
+each); `mixed_values` (text, negative
 `i64` and bytes values, an `origin` edge, which `graph.full` leaves out, and a `call` edge);
 `joint_pairs_a`, `joint_pairs_b` and `joint_three_way` (children that the bare shape cannot tell
 apart, differing in names and types, or in kind, names and a constant). `u64` and `bool` values
@@ -112,6 +117,12 @@ results.
 The per-node digests (`local`, `tree`, and the digests of the node's component) and the components
 (members, in any order, and digests) are compared one by one, so a difference is reported at the node and
 dimension where it arises. Before they were recorded, they were checked only through `graph.full`.
+
+The condensation is compared as well: each node's component position, and the edges between components
+(the child and `dependency` edges whose ends lie in different components), as one list in the order
+Rust keeps them in: by source component, target component, source and target key, role, label, ordinal.
+A repeated edge is listed twice. Component positions are compared exactly, which relies on `Scc.lean`
+reproducing the Rust emission order.
 
 Not compared: the final colour of each component member, which Rust reports for debugging and Lean does not
 keep. Also not compared, and with no Lean counterpart: units and JSON reading and writing, recipe
@@ -221,7 +232,8 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
 `facet_address` functions that `hash/mod.rs` defines.
 
 - `Scc.lean` is the iterative Tarjan of the Rust code. The fold relies on its emission order:
-  every component a component reaches is emitted before it.
+  every component a component reaches is emitted before it. The edges between components expose this:
+  each goes to a lower component index.
 - `Hash/Blake3.lean` is unkeyed 32-byte BLAKE3 only. `Hash/Blake3Test.lean` holds the 8 baked
   values (input lengths 0, 1, 64, 1023, 1024, 1025, 2048, 2049).
 - `Main.lean` is the check program and contains its own small JSON reader.

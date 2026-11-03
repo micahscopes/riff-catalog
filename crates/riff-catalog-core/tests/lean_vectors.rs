@@ -490,6 +490,34 @@ fn corpus() -> Vec<Vector> {
                 edge(o, "x", "e", o, "leaf", EdgeRole::Dependency),
             ],
         },
+        // 6b. two cycles joined by dependency edges (b -> c twice, a -> d), under
+        //     a root with one child in each. Exercises the edges of the
+        //     condensation between components of more than one node, two
+        //     different edges and one repeated edge between the same pair of
+        //     components, and a component (c, d) whose members no digest can
+        //     tell apart under free keys.
+        Vector {
+            name: "two_cycles_chained",
+            graph_key: ("test.unit", "g", "unit:0", "unit"),
+            ops: vec![
+                node("n", o, "r", "root"),
+                node("n", o, "a", "fn"),
+                node("n", o, "b", "fn"),
+                node("n", o, "c", "fn"),
+                node("n", o, "d", "fn"),
+                ftext(o, "a", Names, "name", "alpha"),
+                ftext(o, "b", Names, "name", "beta"),
+                edge(o, "a", "e", o, "b", EdgeRole::Dependency),
+                edge(o, "b", "e", o, "a", EdgeRole::Dependency),
+                edge(o, "c", "e", o, "d", EdgeRole::Dependency),
+                edge(o, "d", "e", o, "c", EdgeRole::Dependency),
+                edge(o, "b", "e", o, "c", EdgeRole::Dependency),
+                edge(o, "b", "e", o, "c", EdgeRole::Dependency),
+                edge(o, "a", "f", o, "d", EdgeRole::Dependency),
+                child(o, "r", "first", 0, o, "a"),
+                child(o, "r", "second", 1, o, "c"),
+            ],
+        },
         // 7. mixed value kinds incl. negative i64 and raw bytes, plus an Origin
         //    edge (which graph.full must skip) and a Call edge (which it keeps).
         Vector {
@@ -719,11 +747,12 @@ fn render_vectors() -> (String, usize) {
                             None => "null".to_string(),
                         };
                         format!(
-                            r#"{{"key":"{}","local":[{}],"tree":[{}],"component":{}}}"#,
+                            r#"{{"key":"{}","local":[{}],"tree":[{}],"component":{},"component_index":{}}}"#,
                             esc(&key.canonical_key()),
                             digests_json(&node.local),
                             digests_json(&node.tree),
-                            component
+                            component,
+                            node.component_index
                         )
                     })
                     .collect();
@@ -744,8 +773,25 @@ fn render_vectors() -> (String, usize) {
                         )
                     })
                     .collect();
+                // The edges between components, which no digest above names.
+                let edges_json: Vec<String> = hashes
+                    .component_edges
+                    .iter()
+                    .map(|e| {
+                        format!(
+                            r#"{{"role":"{}","label":"{}","ordinal":{},"source":"{}","target":"{}","from":{},"to":{}}}"#,
+                            e.role.as_str(),
+                            esc(&e.label),
+                            e.ordinal,
+                            esc(&e.source.canonical_key()),
+                            esc(&e.target.canonical_key()),
+                            e.from,
+                            e.to
+                        )
+                    })
+                    .collect();
                 results.push(format!(
-                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}]}}",
+                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}], \"component_edges\": [{}]}}",
                     label,
                     hashes.shape.to_hex(),
                     hashes.mixed_pairs,
@@ -753,7 +799,8 @@ fn render_vectors() -> (String, usize) {
                     joint_json.join(", "),
                     facet_json.join(", "),
                     nodes_json.join(", "),
-                    components_json.join(", ")
+                    components_json.join(", "),
+                    edges_json.join(", ")
                 ));
             }
         }

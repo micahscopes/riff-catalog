@@ -16,12 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::dimension::Dimension;
 use crate::encode;
 use crate::error::CatalogError;
+use crate::hash::LinkRole;
 use crate::policy::HashPolicy;
 use crate::text::Digest;
 
 /// An internal edge of the component, in id space.
 pub(crate) struct InternalEdge<'g> {
-    pub role: &'static str,
+    pub role: LinkRole,
     pub label: &'g str,
     pub ordinal: u32,
     pub src: u32,
@@ -82,7 +83,7 @@ pub(crate) fn refine(
 // labeled — collapsing distinct cyclic positions at the non-Structure facets.
 fn edge_record(_dimension: Dimension, edge: &InternalEdge<'_>, neighbor_color: &Digest) -> Vec<u8> {
     let mut record = Vec::new();
-    encode::push_str(&mut record, edge.role);
+    encode::push_str(&mut record, edge.role.as_str());
     encode::push_str(&mut record, edge.label);
     encode::push_u32(&mut record, edge.ordinal);
     encode::push_digest(&mut record, neighbor_color);
@@ -121,7 +122,7 @@ pub(crate) fn component_digest(
             .iter()
             .map(|edge| {
                 let mut record = Vec::new();
-                encode::push_str(&mut record, edge.role);
+                encode::push_str(&mut record, edge.role.as_str());
                 encode::push_str(&mut record, edge.label);
                 encode::push_u32(&mut record, edge.ordinal);
                 encode::push_digest(&mut record, &color[&edge.src]);

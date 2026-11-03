@@ -42,6 +42,8 @@ structure NodeHashes where
   localD : DimDigests
   tree : DimDigests
   component : Option DimDigests
+  /-- Position of the node's component in `GraphHashes.components`. -/
+  componentIndex : Nat
 deriving Inhabited
 
 /-- Full result, mirroring `GraphHashes` (the parts the lockstep exercises). -/
@@ -49,6 +51,8 @@ structure GraphHashes where
   policyId : Digest
   nodes : List (NodeKey × NodeHashes)
   components : Array ComponentHash
+  /-- The edges between components: with `components`, the condensation DAG. -/
+  componentEdges : Array ComponentEdge
   graph : DimDigests
   /-- The bare shape: nodes and edges with no facts and no kinds. -/
   shape : Digest
@@ -126,7 +130,8 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
   for id in [0:n] do
     localDigs := localDigs.push (← localNodeDigests policy (v.node id) dimensions)
   -- one fold for every graph
-  let (finalDigests, components) ← condensedDigests policy v dimensions localDigs
+  let { nodes := finalDigests, components, componentEdges, componentOf } ←
+    condensedDigests policy v dimensions localDigs
   -- graph.full per dimension
   let mut graphDigests : DimDigests := []
   let mut colours : List (Dimension × Array Digest) := []
@@ -138,29 +143,19 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
   let (shape, shapeColours) ← shapeDigest policy g v
   let mixed := mixedPairs shapeColours colours
   -- per-node bundles
-  -- component-of-node map (only under CondenseScc)
-  let componentOfNode : Array (Option Nat) := Id.run do
-    let mut m : Array (Option Nat) := Array.replicate n none
-    for ci in [0:components.size] do
-      for memberKey in components[ci]!.members do
-        match v.idOf memberKey with
-        | some id => m := m.set! id.toNat (some ci)
-        | none => pure ()
-    return m
   let mut nodes : List (NodeKey × NodeHashes) := []
   for id in [0:n] do
-    let comp : Option DimDigests :=
-      match componentOfNode[id]! with
-      | some ci => some components[ci]!.digests
-      | none => none
+    let ci := componentOf[id]!
     nodes := nodes ++ [(v.key id, {
       localD := localDigs[id]!
       tree := finalDigests[id]!
-      component := comp })]
+      component := some components[ci]!.digests
+      componentIndex := ci })]
   return {
     policyId := policy.policyId
     nodes := nodes
     components := components
+    componentEdges := componentEdges
     graph := graphDigests
     shape := shape
     mixedPairs := mixed

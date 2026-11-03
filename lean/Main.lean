@@ -507,6 +507,10 @@ partial def main : IO UInt32 := do
                 | _, none => some "expected component digests, got none"
                 | _, _ => some "malformed component entry"
               c ← check c s!"{where_} component" componentMismatch
+              let expectedIndex := (ne.field "component_index").asInt!.toNat
+              c ← check c s!"{where_} component index"
+                (if nh.componentIndex == expectedIndex then none
+                 else some s!"expected component {expectedIndex}, got {nh.componentIndex}")
           -- components: their members and digests
           let expectedComps := (res.field "components").asArr!
           c ← check c s!"vector {name}/{label} component count"
@@ -523,6 +527,23 @@ partial def main : IO UInt32 := do
               c ← check c s!"{where_} members"
                 (if want == got then none else some s!"expected {want} got {got}")
               c ← check c s!"{where_} digests" (dimDigestsMismatch (ce.field "digests").asArr! cc.digests)
+          -- the edges between components, as a list in the order they are kept in
+          let edgeLine (role label : String) (ordinal fromComp toComp : Nat) (src tgt : String) : String :=
+            s!"{fromComp}>{toComp} {role} {label} {ordinal} {src} -> {tgt}"
+          let expectedEdges := (res.field "component_edges").asArr!.map (fun ee =>
+            edgeLine (ee.field "role").asStr! (ee.field "label").asStr!
+              (ee.field "ordinal").asInt!.toNat (ee.field "from").asInt!.toNat
+              (ee.field "to").asInt!.toNat (ee.field "source").asStr! (ee.field "target").asStr!)
+          let gotEdges := gh.componentEdges.map (fun e =>
+            edgeLine e.role e.label e.ordinal.toNat e.fromComp e.toComp
+              e.source.canonicalKey e.target.canonicalKey)
+          let readable := fun (xs : Array String) => xs.map (·.replace unitSep.toString " ")
+          c ← check c s!"vector {name}/{label} component edges"
+            (if expectedEdges == gotEdges then none
+             else some s!"expected {readable expectedEdges} got {readable gotEdges}")
+          c ← check c s!"vector {name}/{label} component edges go to lower indices"
+            (if gh.componentEdges.all (fun e => e.toComp < e.fromComp) then none
+             else some "an edge goes to an equal or higher component index")
 
   IO.println ""
   IO.println s!"lockstep: {c.pass} checks PASS, {c.fail} FAIL"

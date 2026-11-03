@@ -41,6 +41,37 @@ structure ComponentHash where
   digests : DimDigests
 deriving Inhabited
 
+/-- One edge of the condensation: a child or Dependency edge whose ends lie in
+different components. Mirrors `ComponentEdge`; the role is the name it is hashed
+under. -/
+structure ComponentEdge where
+  role : String
+  label : String
+  ordinal : UInt32
+  source : NodeKey
+  target : NodeKey
+  fromComp : Nat
+  toComp : Nat
+deriving Inhabited
+
+/-- What the fold returns, mirroring `Condensed`: the per-node final digests, the
+components, the edges between them, and the component of each node (by id). -/
+structure Condensed where
+  nodes : Array DimDigests
+  components : Array ComponentHash
+  componentEdges : Array ComponentEdge
+  componentOf : Array Nat
+
+/-- The order the condensation edges are kept in: by source component, target
+component, source id, target id, role, label, then ordinal. -/
+private def edgeOrder (compOf : Array Nat) (a b : RecEdge) : Ordering :=
+  (compare compOf[a.src.toNat]! compOf[b.src.toNat]!).then
+    ((compare compOf[a.dst.toNat]! compOf[b.dst.toNat]!).then
+      ((compare a.src b.src).then
+        ((compare a.dst b.dst).then
+          ((compare a.role b.role).then
+            ((compare a.label b.label).then (compare a.ordinal b.ordinal))))))
+
 /-- Record for one outgoing cross-component edge: role, label, ordinal, then the
 target component's fold and the target member's color. -/
 private def crossEdgeRecord (edge : InternalEdge) (targetTree targetColor : Digest) : ByteArray :=
@@ -59,7 +90,7 @@ private structure CondAccum where
 
 def condensedDigests (policy : HashPolicy) (v : IndexedGraph) (dimensions : List Dimension)
     (localDigs : Array DimDigests)
-    : Except String (Array DimDigests × Array ComponentHash) := do
+    : Except String Condensed := do
   let components := stronglyConnectedComponents v.recursiveSucc
   let nComp := components.size
   let nNodes := v.len
@@ -154,7 +185,17 @@ def condensedDigests (policy : HashPolicy) (v : IndexedGraph) (dimensions : List
       members := memberKeys
       digests := acc.componentTree[ci]! }
 
-  return (nodeFinal, componentHashes)
+  -- the condensation DAG: the recursive edges whose ends lie in different
+  -- components. Nothing here is hashed.
+  let cross := v.recursive.filter (fun e => compOf[e.src.toNat]! != compOf[e.dst.toNat]!)
+  let sorted := cross.qsort (fun a b => edgeOrder compOf a b == Ordering.lt)
+  let componentEdges := sorted.map (fun e =>
+    { role := e.role, label := e.label, ordinal := e.ordinal
+      source := v.key e.src.toNat, target := v.key e.dst.toNat
+      fromComp := compOf[e.src.toNat]!, toComp := compOf[e.dst.toNat]! : ComponentEdge })
+
+  return { nodes := nodeFinal, components := componentHashes
+           componentEdges := componentEdges, componentOf := compOf }
 
 end Hash
 end Riffcat

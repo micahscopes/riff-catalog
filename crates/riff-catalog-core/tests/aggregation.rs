@@ -231,16 +231,16 @@ fn a_changed_fact_changes_the_digest_of_exactly_the_nodes_that_reach_it() {
             let (after, dim) = mutate(&spec, x, change);
             let (before_h, after_h) = (hash(&spec, keys), hash(&after, keys));
             let reaches = reach(&spec);
-            for i in 0..spec.kinds.len() {
+            for (i, reached) in reaches.iter().enumerate() {
                 let (a, b) = (node_of(&before_h, i), node_of(&after_h, i));
                 for d in DIMS {
                     assert_eq!(
                         differs(a, b, tree, d),
-                        d == dim && reaches[i].contains(&x),
+                        d == dim && reached.contains(&x),
                         "case {case} ({keys:?}): tree digest of n{i} in {}, after changing {change:?} of n{x}; \
                          reaches {:?}\n{spec:#?}",
                         d.as_str(),
-                        reaches[i]
+                        reached
                     );
                     assert_eq!(
                         differs(a, b, local, d),
@@ -415,4 +415,106 @@ fn the_oracle_itself_sees_what_a_walk_sees() {
     assert_eq!(reaches[0], BTreeSet::from([0, 1, 2]));
     assert_eq!(reaches[2], BTreeSet::from([0, 1, 2]));
     assert_eq!(reaches[3], BTreeSet::from([3]));
+}
+
+/// One child or dependency link of a spec, as (role, label, ordinal, source,
+/// target).
+fn links(spec: &Spec) -> Vec<(&'static str, &'static str, u32, usize, usize)> {
+    let children = spec.children.iter().map(|&(p, o, c)| ("child", "c", o, p, c));
+    let deps = spec.deps.iter().map(|&(s, t)| ("dependency", "d", 0, s, t));
+    children.chain(deps).collect()
+}
+
+#[test]
+fn the_condensation_is_what_a_plain_walk_of_the_links_gives() {
+    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+    let (mut with_cycle, mut with_edges, mut with_parallel, mut with_loop) = (0, 0, 0, 0);
+    for case in 0..CASES {
+        let spec = random_spec(&mut rng);
+        let n = spec.kinds.len();
+        let reaches = reach(&spec);
+        let together = |i: usize, j: usize| reaches[i].contains(&j) && reaches[j].contains(&i);
+        let index_of: std::collections::BTreeMap<NodeKey, usize> = (0..n).map(|i| (key(i), i)).collect();
+        let bound = hash(&spec, Keys::Bound);
+        let free = hash(&spec, Keys::Free);
+
+        // The condensation does not depend on the key mode.
+        assert_eq!(bound.component_edges, free.component_edges, "case {case}: edges differ between key modes");
+
+        for h in [&bound, &free] {
+            // The components are the classes of mutual reachability, and every
+            // node is in exactly one of them.
+            assert_eq!(h.components.iter().map(|c| c.members.len()).sum::<usize>(), n, "case {case}");
+            for (ci, component) in h.components.iter().enumerate() {
+                assert_eq!(component.component_index as usize, ci, "case {case}: component position");
+                let members: BTreeSet<usize> = component.members.iter().map(|m| index_of[m]).collect();
+                for &i in &members {
+                    let class: BTreeSet<usize> = (0..n).filter(|&j| together(i, j)).collect();
+                    assert_eq!(members, class, "case {case}: component {ci} against mutual reachability\n{spec:#?}");
+                }
+            }
+            // Each node knows its component, and the lookup agrees.
+            for i in 0..n {
+                let node = &h.nodes[&key(i)];
+                let component = &h.components[node.component_index as usize];
+                assert!(component.members.contains(&key(i)), "case {case}: n{i} is not in its component");
+                assert_eq!(node.component.as_ref(), Some(&component.digests), "case {case}: n{i} component digests");
+                assert_eq!(h.component_of(&key(i)), Some(component), "case {case}: component_of n{i}");
+            }
+            assert_eq!(h.component_of(&key(n)), None, "case {case}: a key outside the graph");
+
+            // The edges are exactly the links whose ends are in different
+            // components, each going to a lower index, in the documented order.
+            // (Keys are `n0` to `n7`, so key order is index order.)
+            let component = |i: usize| h.nodes[&key(i)].component_index;
+            let mut expected: Vec<_> = links(&spec)
+                .into_iter()
+                .filter(|&(_, _, _, s, t)| !together(s, t))
+                .map(|(role, label, ordinal, s, t)| (component(s), component(t), s, t, role, label, ordinal))
+                .collect();
+            expected.sort();
+            let actual: Vec<_> = h
+                .component_edges
+                .iter()
+                .map(|e| {
+                    (
+                        e.from,
+                        e.to,
+                        index_of[&e.source],
+                        index_of[&e.target],
+                        e.role.as_str(),
+                        e.label.as_str(),
+                        e.ordinal,
+                    )
+                })
+                .collect();
+            assert_eq!(actual, expected, "case {case}: component edges\n{spec:#?}");
+            assert!(h.component_edges.iter().all(|e| e.to < e.from), "case {case}: an edge to a higher index");
+        }
+
+        with_cycle += bound.components.iter().any(|c| c.members.len() > 1) as usize;
+        with_edges += !bound.component_edges.is_empty() as usize;
+        with_parallel +=
+            bound.component_edges.windows(2).any(|w| (w[0].from, w[0].to) == (w[1].from, w[1].to)) as usize;
+        with_loop += spec.deps.iter().any(|&(s, t)| s == t) as usize;
+    }
+    assert!(with_cycle > 200, "too few graphs with a cycle: {with_cycle}");
+    assert!(with_edges > 1000, "too few graphs with an edge between components: {with_edges}");
+    assert!(with_parallel > 100, "too few graphs with two edges between the same components: {with_parallel}");
+    assert!(with_loop > 50, "too few graphs with a self loop: {with_loop}");
+}
+
+#[test]
+fn the_order_links_were_added_in_changes_nothing_the_engine_returns() {
+    let mut rng = Rng(0x94D0_49BB_1331_11EB);
+    for case in 0..CASES {
+        let spec = random_spec(&mut rng);
+        let mut reversed = spec.clone();
+        reversed.children.reverse();
+        reversed.deps.reverse();
+        reversed.flats.reverse();
+        for keys in KEYS {
+            assert_eq!(hash(&spec, keys), hash(&reversed, keys), "case {case} ({keys:?})\n{spec:#?}");
+        }
+    }
 }

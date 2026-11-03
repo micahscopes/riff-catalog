@@ -90,11 +90,36 @@ pub struct NodeHashes {
     pub tree: DimensionDigests,
     /// Under CondenseScc: the digests of the component this node belongs to.
     pub component: Option<DimensionDigests>,
+    /// Position of the node's component in [`GraphHashes::components`].
+    /// Reporting only — never hashed.
+    pub component_index: u32,
+}
+
+/// The two kinds of edge the per-node fold follows: a child link, and an edge
+/// with the Dependency role. Every other role enters only the whole-graph
+/// digest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkRole {
+    Child,
+    Dependency,
+}
+
+impl LinkRole {
+    /// The name the role is hashed under.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Child => "child",
+            Self::Dependency => "dependency",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComponentHash {
-    /// Position in Tarjan emission order. Reporting only — never hashed.
+    /// Position in Tarjan emission order, which is deterministic for a given
+    /// graph. Reporting only — never hashed. A component's index is higher
+    /// than the index of every component it reaches (see [`ComponentEdge`]).
     pub component_index: u32,
     pub members: Vec<NodeKey>,
     /// Final WL color per member, for debugging/provenance.
@@ -104,12 +129,63 @@ pub struct ComponentHash {
     pub digests: DimensionDigests,
 }
 
+/// One edge of the condensation: a child link or a Dependency edge whose two
+/// ends lie in different components. Together with
+/// [`GraphHashes::components`] these edges are the condensation DAG.
+///
+/// Every edge goes to a lower component index (`to < from`), so visiting the
+/// components in index order visits what a component reaches before the
+/// component itself. Edges are kept as a multiset, one per link in the graph,
+/// and are sorted by (`from`, `to`, source key, target key, role, label,
+/// ordinal) with keys in canonical order. Not hashed.
+///
+/// ```
+/// use riff_catalog_core::*;
+///
+/// let key = |name: &str| NodeKey::entity(EntityKey::new("doc.node", "o", name).unwrap());
+/// let mut graph = Graph::new(GraphKey::new(EntityKey::new("doc.graph", "o", "g").unwrap(), "g").unwrap());
+/// for name in ["a", "b", "c"] {
+///     graph.add_node(key(name), "fn").unwrap();
+/// }
+/// // a and b depend on each other; b also depends on c.
+/// graph.add_edge(&key("a"), "uses", &key("b"), EdgeRole::Dependency).unwrap();
+/// graph.add_edge(&key("b"), "uses", &key("a"), EdgeRole::Dependency).unwrap();
+/// graph.add_edge(&key("b"), "uses", &key("c"), EdgeRole::Dependency).unwrap();
+///
+/// let policy = HashPolicy::new("doc/1", Keys::Bound).unwrap();
+/// let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy);
+/// let hashes = digest_graph(&request, &graph).unwrap().hashes;
+///
+/// // Two components: {c} first, then {a, b}, which depends on it.
+/// assert_eq!(hashes.components.len(), 2);
+/// let [edge] = &hashes.component_edges[..] else { panic!("one edge between components") };
+/// assert_eq!((edge.from, edge.to), (1, 0));
+/// assert_eq!(hashes.component_of(&edge.source).unwrap().members.len(), 2);
+/// assert_eq!(hashes.component_of(&edge.target).unwrap().members, [key("c")]);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComponentEdge {
+    pub role: LinkRole,
+    pub label: String,
+    /// The child ordinal; 0 on a dependency edge, as hashed.
+    pub ordinal: u32,
+    pub source: NodeKey,
+    pub target: NodeKey,
+    /// Index of the component holding `source`.
+    pub from: u32,
+    /// Index of the component holding `target`.
+    pub to: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphHashes {
     pub policy_id: PolicyId,
     #[serde(with = "crate::serde_pairs")]
     pub nodes: BTreeMap<NodeKey, NodeHashes>,
+    /// The strongly connected components of the child and dependency links.
     pub components: Vec<ComponentHash>,
+    /// The edges between components: with `components`, the condensation DAG.
+    pub component_edges: Vec<ComponentEdge>,
     pub graph: DimensionDigests,
     /// The bare shape: nodes and edges with no facts and no kinds.
     pub shape: Digest,
@@ -153,6 +229,12 @@ pub fn dimensions_key(dimensions: &BTreeSet<Dimension>) -> String {
 }
 
 impl GraphHashes {
+    /// The component that holds a node, if the graph has the node.
+    pub fn component_of(&self, key: &NodeKey) -> Option<&ComponentHash> {
+        let node = self.nodes.get(key)?;
+        self.components.get(node.component_index as usize)
+    }
+
     /// Whether this graph's address at `facet` needs the joint pass.
     pub fn needs_joint(&self, facet: &Facet) -> bool {
         mask_needs_joint(self.mixed_pairs, &facet.dimensions)
@@ -242,7 +324,12 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
         local.push(local::local_node_digests(policy, view.node(id), dims)?);
     }
 
-    let (final_digests, components) = condensed::condensed_digests(policy, &view, dims, &local)?;
+    let condensed::Condensed {
+        nodes: final_digests,
+        components,
+        component_edges,
+        component_of,
+    } = condensed::condensed_digests(policy, &view, dims, &local)?;
 
     let mut graph_digests = DimensionDigests::default();
     let mut colours: BTreeMap<Dimension, Vec<Digest>> = BTreeMap::new();
@@ -260,30 +347,17 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
     let (shape, shape_colours) = graph_digest::shape_digest(policy, graph, &view)?;
     let mixed_pairs = mixed_pairs(&shape_colours, &colours);
 
-    let component_of_node: BTreeMap<u32, usize> = components
-        .iter()
-        .enumerate()
-        .flat_map(|(ci, c)| {
-            c.members
-                .iter()
-                .map(move |m| (ci, m.clone()))
-                .collect::<Vec<_>>()
-        })
-        .filter_map(|(ci, key)| view.id_of(&key).map(|id| (id, ci)))
-        .collect();
-
     let nodes = (0..view.len())
         .map(|id| {
             let key = view.key(id).clone();
-            let component = component_of_node
-                .get(&(id as u32))
-                .map(|&ci| components[ci].digests.clone());
+            let ci = component_of[id];
             (
                 key,
                 NodeHashes {
                     local: local[id].clone(),
                     tree: final_digests[id].clone(),
-                    component,
+                    component: Some(components[ci as usize].digests.clone()),
+                    component_index: ci,
                 },
             )
         })
@@ -295,6 +369,7 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
             policy_id: policy.policy_id(),
             nodes,
             components,
+            component_edges,
             graph: graph_digests,
             shape,
             mixed_pairs,

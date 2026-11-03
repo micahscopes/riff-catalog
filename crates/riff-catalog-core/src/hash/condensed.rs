@@ -19,16 +19,25 @@ use crate::encode;
 use crate::error::CatalogError;
 use crate::hash::view::IndexedGraph;
 use crate::hash::wl::{self, InternalEdge};
-use crate::hash::{ComponentHash, DimensionDigests};
+use crate::hash::{ComponentEdge, ComponentHash, DimensionDigests};
 use crate::policy::{HashPolicy, Keys};
 use crate::text::Digest;
+
+/// What the fold returns: the per-node final digests, the components, the
+/// edges between them, and the component of each node (by node id).
+pub(crate) struct Condensed {
+    pub nodes: Vec<DimensionDigests>,
+    pub components: Vec<ComponentHash>,
+    pub component_edges: Vec<ComponentEdge>,
+    pub component_of: Vec<u32>,
+}
 
 pub(crate) fn condensed_digests(
     policy: &HashPolicy,
     view: &IndexedGraph<'_>,
     dimensions: &BTreeSet<Dimension>,
     local: &[DimensionDigests],
-) -> Result<(Vec<DimensionDigests>, Vec<ComponentHash>), CatalogError> {
+) -> Result<Condensed, CatalogError> {
     let components = super::scc::strongly_connected_components(&view.recursive_succ);
     let mut comp_of = vec![usize::MAX; view.len()];
     for (ci, members) in components.iter().enumerate() {
@@ -198,7 +207,43 @@ pub(crate) fn condensed_digests(
         })
         .collect();
 
-    Ok((node_final, component_hashes))
+    // The condensation DAG: the recursive edges whose ends lie in different
+    // components. Nothing here is hashed.
+    let mut cross: Vec<_> = view
+        .recursive
+        .iter()
+        .filter(|edge| comp_of[edge.src as usize] != comp_of[edge.dst as usize])
+        .collect();
+    cross.sort_by_key(|edge| {
+        (
+            comp_of[edge.src as usize],
+            comp_of[edge.dst as usize],
+            edge.src,
+            edge.dst,
+            edge.role,
+            edge.label,
+            edge.ordinal,
+        )
+    });
+    let component_edges = cross
+        .into_iter()
+        .map(|edge| ComponentEdge {
+            role: edge.role,
+            label: edge.label.to_string(),
+            ordinal: edge.ordinal,
+            source: view.key(edge.src as usize).clone(),
+            target: view.key(edge.dst as usize).clone(),
+            from: comp_of[edge.src as usize] as u32,
+            to: comp_of[edge.dst as usize] as u32,
+        })
+        .collect();
+
+    Ok(Condensed {
+        nodes: node_final,
+        components: component_hashes,
+        component_edges,
+        component_of: comp_of.iter().map(|&ci| ci as u32).collect(),
+    })
 }
 
 /// Record for one outgoing cross-component edge: role, label, ordinal, then the
@@ -218,7 +263,7 @@ fn cross_edge_record(
     target_color: &Digest,
 ) -> Vec<u8> {
     let mut record = Vec::new();
-    encode::push_str(&mut record, edge.role);
+    encode::push_str(&mut record, edge.role.as_str());
     encode::push_str(&mut record, edge.label);
     encode::push_u32(&mut record, edge.ordinal);
     encode::push_digest(&mut record, target_tree);
