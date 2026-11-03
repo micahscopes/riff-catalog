@@ -17,7 +17,7 @@
 //! riffcat actually ships.
 
 use riff_catalog_core::{
-    AddressValue, Digest, DigestRequest, Dimension, EdgeRole, EntityKey, Facet, Graph, GraphKey,
+    AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey, Facet, Graph, GraphKey,
     HashPolicy, NodeKey, Keys, digest_graph, facet_address, joint_digests,
 };
 
@@ -696,14 +696,56 @@ fn dump_lean_vectors() {
                     .iter()
                     .map(|(key, h)| format!(r#"{{"key":"{}","digest":"{}"}}"#, key, h.to_hex()))
                     .collect();
+                // Per-node digests (own facts, everything reached, the node's
+                // component) and the components, which the whole-graph digests
+                // above reach only through the refinement over all edges.
+                let digests_json = |d: &DimensionDigests| -> String {
+                    d.iter()
+                        .map(|(dim, h)| format!(r#"{{"dim":"{}","digest":"{}"}}"#, dim.as_str(), h.to_hex()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let nodes_json: Vec<String> = hashes
+                    .nodes
+                    .iter()
+                    .map(|(key, node)| {
+                        let component = match &node.component {
+                            Some(digests) => format!("[{}]", digests_json(digests)),
+                            None => "null".to_string(),
+                        };
+                        format!(
+                            r#"{{"key":"{}","local":[{}],"tree":[{}],"component":{}}}"#,
+                            esc(&key.canonical_key()),
+                            digests_json(&node.local),
+                            digests_json(&node.tree),
+                            component
+                        )
+                    })
+                    .collect();
+                let components_json: Vec<String> = hashes
+                    .components
+                    .iter()
+                    .map(|component| {
+                        let members: Vec<String> =
+                            component.members.iter().map(|m| format!("\"{}\"", esc(&m.canonical_key()))).collect();
+                        format!(
+                            r#"{{"index":{},"members":[{}],"digests":[{}]}}"#,
+                            component.component_index,
+                            members.join(", "),
+                            digests_json(&component.digests)
+                        )
+                    })
+                    .collect();
                 results.push(format!(
-                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}]}}",
+                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}]}}",
                     label,
                     hashes.shape.to_hex(),
                     hashes.mixed_pairs,
                     dim_json.join(", "),
                     joint_json.join(", "),
-                    facet_json.join(", ")
+                    facet_json.join(", "),
+                    nodes_json.join(", "),
+                    components_json.join(", ")
                 ));
             }
         }

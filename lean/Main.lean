@@ -309,6 +309,26 @@ structure Counters where
   pass : Nat := 0
   fail : Nat := 0
 
+/-- Count one comparison, printing why it failed when it did. -/
+def check (c : Counters) (what : String) (mismatch : Option String) : IO Counters :=
+  match mismatch with
+  | none => pure { c with pass := c.pass + 1 }
+  | some why => do
+    IO.println s!"{what}: FAIL {why}"
+    pure { c with fail := c.fail + 1 }
+
+/-- Compare a per-dimension digest map with the recorded `[{dim, digest}]`
+array. `none` when they agree, else the first difference. -/
+def dimDigestsMismatch (expected : Array Json.Value) (got : Hash.DimDigests) : Option String :=
+  if expected.size != got.length then
+    some s!"expected {expected.size} dimensions, got {got.length}"
+  else
+    expected.findSome? fun e =>
+      let dim := dimOfStr (e.field "dim").asStr!
+      let want := (e.field "digest").asStr!
+      let gotHex := (got.get dim).map (·.toHex) |>.getD "<none>"
+      if gotHex == want then none else some s!"{dim.asStr}: expected {want} got {gotHex}"
+
 def policyOfLabel (label : String) : Except String HashPolicy :=
   match label with
   | "bound" => HashPolicy.new "test/1" .bound
@@ -465,6 +485,44 @@ partial def main : IO UInt32 := do
               else
                 IO.println s!"vector {name}/{label} facet {fname} address: FAIL expected {expectedAddr} got {gotAddr}"
                 c := { c with fail := c.fail + 1 }
+          -- per-node digests: own facts, everything the node reaches, and the
+          -- digests of its component
+          let expectedNodes := (res.field "nodes").asArr!
+          c ← check c s!"vector {name}/{label} node count"
+            (if gh.nodes.length == expectedNodes.size then none
+             else some s!"expected {expectedNodes.size} nodes, got {gh.nodes.length}")
+          for ne in expectedNodes do
+            let key := (ne.field "key").asStr!
+            let where_ := s!"vector {name}/{label} node {key.replace unitSep.toString " "}"
+            match gh.nodes.find? (fun (k, _) => k.canonicalKey == key) with
+            | none => c ← check c s!"{where_}" (some "missing")
+            | some (_, nh) =>
+              c ← check c s!"{where_} local" (dimDigestsMismatch (ne.field "local").asArr! nh.localD)
+              c ← check c s!"{where_} tree" (dimDigestsMismatch (ne.field "tree").asArr! nh.tree)
+              let componentMismatch :=
+                match ne.field "component", nh.component with
+                | .null, none => none
+                | .arr xs, some d => dimDigestsMismatch xs d
+                | .null, some _ => some "expected no component digests"
+                | _, none => some "expected component digests, got none"
+                | _, _ => some "malformed component entry"
+              c ← check c s!"{where_} component" componentMismatch
+          -- components: their members and digests
+          let expectedComps := (res.field "components").asArr!
+          c ← check c s!"vector {name}/{label} component count"
+            (if gh.components.size == expectedComps.size then none
+             else some s!"expected {expectedComps.size} components, got {gh.components.size}")
+          for ce in expectedComps do
+            let idx := (ce.field "index").asInt!.toNat
+            let where_ := s!"vector {name}/{label} component {idx}"
+            match gh.components.find? (fun cc => cc.componentIndex.toNat == idx) with
+            | none => c ← check c where_ (some "missing")
+            | some cc =>
+              let want := ((ce.field "members").asArr!.map (·.asStr!)).qsort (fun a b => a < b)
+              let got := (cc.members.map (·.canonicalKey)).qsort (fun a b => a < b)
+              c ← check c s!"{where_} members"
+                (if want == got then none else some s!"expected {want} got {got}")
+              c ← check c s!"{where_} digests" (dimDigestsMismatch (ce.field "digests").asArr! cc.digests)
 
   IO.println ""
   IO.println s!"lockstep: {c.pass} checks PASS, {c.fail} FAIL"

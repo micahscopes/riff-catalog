@@ -62,11 +62,11 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 571 checks PASS, 0 FAIL
+lockstep: 857 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-571 is the count on this tree. It changes when the test graphs or the comparisons change.
+857 is the count on this tree. It changes when the test graphs or the comparisons change.
 
 ## What the check covers
 
@@ -84,7 +84,11 @@ The test graphs are the 11 vectors in `golden/vectors.json`. Each is hashed unde
 | number of stored joint digests | 22 |
 | each stored joint digest | 32 |
 | facets, 4 per result (88), 4 checks each | 352 |
-| total | 571 |
+| number of nodes, 22 results | 22 |
+| per node: own-facts digests, reached-content digests, component digests (50 nodes x 3) | 150 |
+| number of components, 22 results | 22 |
+| per component: members, digests (46 components x 2) | 92 |
+| total | 857 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
@@ -105,10 +109,13 @@ facets (first two) and the `full` and `names_blind` facets (third) are answered 
 Under bound keys the keys tell the children apart, and every mask is 0, as it is for all other
 results.
 
-Not compared: the per-node digests and component data. Lean computes them, but `vectors.json` does
-not record them; they reach the compared digests only through `graph.full`. Also not compared, and
-with no Lean counterpart: units and JSON reading and writing, recipe declarations, indexes, set
-roots, claims, and `ArtifactRef` URIs.
+The per-node digests (`local`, `tree`, and the digests of the node's component) and the components
+(members, in any order, and digests) are compared one by one, so a difference is reported at the node and
+dimension where it arises. Before they were recorded, they were checked only through `graph.full`.
+
+Not compared: the final colour of each component member, which Rust reports for debugging and Lean does not
+keep. Also not compared, and with no Lean counterpart: units and JSON reading and writing, recipe
+declarations, indexes, set roots, claims, and `ArtifactRef` URIs.
 
 ## Laws
 
