@@ -1,0 +1,62 @@
+{
+  "recipe": "app/1",
+  "roots": [
+    "app.unit"
+  ],
+  "single_root": true,
+  "kinds": [
+    {
+      "kind": "app.fn",
+      "fields": [
+        {
+          "name": "name",
+          "dimensions": [
+            "names"
+          ],
+          "value": "text",
+          "occurs": "one"
+        },
+        {
+          "name": "value",
+          "dimensions": [
+            "constants"
+          ],
+          "value": "u64",
+          "occurs": "optional"
+        }
+      ]
+    },
+    {
+      "kind": "app.unit",
+      "fields": []
+    }
+  ],
+  "children": [
+    {
+      "parents": [
+        "app.unit"
+      ],
+      "label": "fn",
+      "children": [
+        "app.fn"
+      ],
+      "shape": "seq"
+    }
+  ],
+  "edges": [
+    {
+      "sources": [
+        "app.fn"
+      ],
+      "label": {
+        "exact": "calls"
+      },
+      "targets": [
+        "app.fn"
+      ],
+      "role": "call"
+    }
+  ],
+  "acyclic": "children",
+  "keys": "owner = the program's name; local = the function's name"
+}

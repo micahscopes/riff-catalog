@@ -12,6 +12,7 @@ pub mod claims_cmd;
 pub mod commands;
 pub mod corpus;
 pub mod declarations;
+pub mod derive;
 pub mod facet;
 pub mod node_diff;
 pub mod queries;

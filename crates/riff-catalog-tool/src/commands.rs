@@ -10,7 +10,7 @@ use riff_catalog_core::{RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
 use crate::queries::QueryArgs;
-use crate::{admission, claims_cmd, node_diff, queries, view_cmd};
+use crate::{admission, claims_cmd, derive, node_diff, queries, view_cmd};
 
 #[derive(Subcommand)]
 pub enum CoreCommand {
@@ -45,6 +45,26 @@ pub enum CoreCommand {
         spec: PathBuf,
         /// Substring over artifact id, owner, or graph name.
         selector: String,
+        /// Restrict the input graph unit.
+        #[arg(long)]
+        unit: Option<String>,
+        /// Restrict to an exact graph name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Store, beside units of one recipe, units of a recipe derived from it.
+    Derive {
+        /// The derivation: `dependency-structure/1` copies each graph with the
+        /// chosen edge roles made dependencies.
+        rule: String,
+        /// Substring over artifact id, owner, or graph name.
+        selector: String,
+        /// The recipe of the units to derive from.
+        #[arg(long)]
+        level: String,
+        /// An edge role to treat as a dependency (repeatable), e.g. `call`.
+        #[arg(long = "role", required = true)]
+        roles: Vec<String>,
         /// Restrict the input graph unit.
         #[arg(long)]
         unit: Option<String>,
@@ -308,6 +328,9 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
         },
         CoreCommand::View { spec, selector, unit, name } => {
             view_cmd::run(corpus, &view_cmd::ViewArgs { spec, selector, unit, name }, json)
+        }
+        CoreCommand::Derive { rule, selector, level, roles, unit, name } => {
+            derive::run(corpus, &derive::DeriveArgs { rule, selector, level, roles, unit, name }, json)
         }
         CoreCommand::Bucket { query, min_size, top } => {
             queries::bucket(corpus, &query.into_query_args(), min_size, top, json)

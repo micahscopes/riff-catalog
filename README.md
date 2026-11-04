@@ -70,6 +70,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `root` | one hash for everything stored, whatever the order it was added in |
 | `recipes`, `declaration` | lists recipes; prints a declaration, or drafts one from example units |
 | `view` | applies a saved graph transform and stores the results |
+| `derive` | stores a copy of units in which chosen edge roles count as dependencies, beside the originals |
 | `claim`, `attest` | records that two addresses are equivalent, or that one has a property, with the evidence |
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
@@ -104,6 +105,43 @@ Limits:
   counts and listed as `edge only in A`, `edge only in B` or `edge count`.
 - Nodes are paired by key, so the comparison means something only when the recipe's keys do not depend on the world
   a unit came from.
+
+### Following calls, references and data
+
+A node's digest covers its children and its `dependency` edges. Call, reference, data and control edges are left
+out, so a function does not change when something it calls does. `derive` stores a copy of units in which the roles
+you choose count as dependencies:
+
+```sh
+riffcat-core derive dependency-structure/1 app --level app/1 --role call
+riffcat-core diff left right --unit 'derive:dependency-structure/1[call]' --nodes
+```
+
+In `examples/derive`, `main` calls `parse`, which calls `limit`, and the two versions differ in one constant in
+`limit`. Compared as stored, only `limit` and the unit above it are listed. Compared after `derive`:
+
+```
+name  node                       change           dimensions  cycle
+----  -------------------------  ---------------  ----------  -----
+app   entity:app.node app app    reached content  constants
+app   entity:app.node app limit  own facts        constants
+app   entity:app.node app main   reached content  constants
+app   entity:app.node app parse  reached content  constants
+```
+
+`examples/derive/run.sh` runs both comparisons.
+
+- The copy is stored under the recipe `dependency-structure/1(<input recipe>)` and the unit name
+  `derive:dependency-structure/1[<roles>]`, so it has its own digests, facets and comparisons, and different role
+  choices sit side by side. The originals are not changed.
+- The recipe's declaration is made from the input's: everything the input allows, with each allowed call, reference,
+  data, control or graph edge also allowed as a dependency, and cycles allowed.
+- `origin` and `dependency` edges cannot be chosen. A chosen edge that repeats a dependency edge between the same
+  nodes under the same label is dropped.
+- A derived unit is a snapshot. Adding the input's world again does not update it; run `derive` again to replace it.
+- The declaration allows the cycles that dependencies can form, which the input may have promised not to have. The
+  digests cover a whole cycle.
+- `dependency-structure/1` is the only rule. Hashing time on large corpora has not been measured.
 
 ## Use it from Rust
 
