@@ -105,6 +105,9 @@ Limits:
   counts and listed as `edge only in A`, `edge only in B` or `edge count`.
 - Nodes are paired by key, so the comparison means something only when the recipe's keys do not depend on the world
   a unit came from.
+- Hashing again takes about 40 to 80 microseconds per node (five dimensions, one thread, synthetic graphs): about
+  7 seconds for a graph of 100,000 nodes, and 14 to 28 times longer than reading the stored graph. Real graphs of
+  that size have not been timed. Units in the corpora tried so far have at most about 150 nodes.
 
 ### Following calls, references and data
 
@@ -138,10 +141,22 @@ app   entity:app.node app parse  reached content  constants
   data, control or graph edge also allowed as a dependency, and cycles allowed.
 - `origin` and `dependency` edges cannot be chosen. A chosen edge that repeats a dependency edge between the same
   nodes under the same label is dropped.
-- A derived unit is a snapshot. Adding the input's world again does not update it; run `derive` again to replace it.
+- A derived unit is a snapshot. Adding the input's world again does not update it. Run `derive` again to replace
+  it, or add `--check` to see which units are out of date without changing anything:
+
+  ```
+  check derive:dependency-structure/1[call] over app/1
+  left:left.jsonl app: fresh
+  right:right.jsonl app: stale
+  1 of 2 derived units are up to date
+  ```
+
+  A unit is `fresh` when `derive` would store the same graph now, `stale` when it would store a different one,
+  `not derived` when nothing is stored for the input, and `input gone` when the input is no longer stored. The
+  command fails unless every unit is fresh.
 - The declaration allows the cycles that dependencies can form, which the input may have promised not to have. The
   digests cover a whole cycle.
-- `dependency-structure/1` is the only rule. Hashing time on large corpora has not been measured.
+- `dependency-structure/1` is the only rule.
 
 ## Use it from Rust
 

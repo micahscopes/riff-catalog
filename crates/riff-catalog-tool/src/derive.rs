@@ -8,16 +8,17 @@
 //! reference and data edges out of the per-node fold.
 //!
 //! A derived unit is a snapshot of one run. Adding the input's world again does
-//! not update it; derive again to replace it.
+//! not update it; `derive` again replaces it, and `derive --check` says which
+//! derived units no longer match their inputs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 use riff_catalog_core::{Acyclic, Edge, EdgeDecl, EdgeRole, Graph, Name, NodeKey, RecipeDecl};
 use serde_json::json;
 
 use crate::admission::admit_unit;
-use crate::corpus::{Corpus, Record, file_safe};
+use crate::corpus::{Corpus, GraphRow, Record, file_safe};
 
 /// The name of the one derivation.
 pub const DEPENDENCY_STRUCTURE: &str = "dependency-structure/1";
@@ -31,6 +32,8 @@ pub struct DeriveArgs {
     pub roles: Vec<String>,
     pub unit: Option<String>,
     pub name: Option<String>,
+    /// Change nothing; report whether the derived units match their inputs.
+    pub check: bool,
 }
 
 /// The recipe of the units derived from units of `input`. It names the input,
@@ -98,7 +101,15 @@ fn dependency_edges(graph: &Graph) -> usize {
     graph.edges.iter().filter(|edge| edge.role == EdgeRole::Dependency).count()
 }
 
-pub fn run(corpus: &mut Corpus, args: &DeriveArgs, json_output: bool) -> Result<()> {
+/// What a run of `derive` was asked to do, checked: the roles, and the unit the
+/// results are stored under.
+struct Plan {
+    roles: BTreeSet<EdgeRole>,
+    role_names: Vec<&'static str>,
+    population: String,
+}
+
+fn plan(args: &DeriveArgs) -> Result<Plan> {
     if args.rule != DEPENDENCY_STRUCTURE {
         bail!("unknown derivation `{}`; the one known is {DEPENDENCY_STRUCTURE}", args.rule);
     }
@@ -106,25 +117,132 @@ pub fn run(corpus: &mut Corpus, args: &DeriveArgs, json_output: bool) -> Result<
     if roles.is_empty() {
         bail!("name at least one edge role to treat as a dependency");
     }
+    // Sorted by name, so that the unit's name does not depend on the order the
+    // roles are declared in.
+    let mut role_names: Vec<&'static str> = roles.iter().map(|role| role.as_str()).collect();
+    role_names.sort_unstable();
+    let population = format!("derive:{DEPENDENCY_STRUCTURE}[{}]", role_names.join("+"));
+    Ok(Plan { roles, role_names, population })
+}
+
+fn no_graphs(args: &DeriveArgs) -> anyhow::Error {
+    anyhow::anyhow!(
+        "no graph at level `{}` matched `{}`{}{}",
+        args.level,
+        args.selector,
+        args.unit.as_deref().map(|unit| format!(" with unit `{unit}`")).unwrap_or_default(),
+        args.name.as_deref().map(|name| format!(" and name `{name}`")).unwrap_or_default(),
+    )
+}
+
+/// How a derived unit stands against the unit it was derived from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// What `derive` would store now is what is stored.
+    Fresh,
+    /// The input is no longer what the derived unit was made from.
+    Stale,
+    /// Nothing is stored for the input.
+    NotDerived,
+    /// A derived unit is stored, but its input is not.
+    InputGone,
+}
+
+impl Standing {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::Stale => "stale",
+            Self::NotDerived => "not derived",
+            Self::InputGone => "input gone",
+        }
+    }
+}
+
+pub struct UnitStanding {
+    pub artifact_id: String,
+    pub name: String,
+    pub standing: Standing,
+}
+
+/// Where a graph sits in the corpus, apart from its level and unit.
+fn place(row: &GraphRow) -> (String, String, String) {
+    (row.artifact_id.clone(), row.name.clone(), row.graph_key.canonical_key())
+}
+
+/// Compare each derived unit with what `derive` would store from its input
+/// now: the promoted copy of the input's graph against the stored graph. This
+/// also finds a derived unit made under an earlier version of the rule. Nothing
+/// is hashed and nothing is written.
+pub fn standings(corpus: &Corpus, args: &DeriveArgs) -> Result<Vec<UnitStanding>> {
+    let Plan { roles, population, .. } = plan(args)?;
+    let recipe = output_recipe(&args.level);
+    let inputs = corpus.graph_rows(&args.level, &args.selector, args.unit.as_deref(), args.name.as_deref())?;
+    let derived = corpus.graph_rows(&recipe, &args.selector, Some(&population), args.name.as_deref())?;
+    // A derived unit has lost its input only if the input is missing
+    // altogether, not merely left out by `--unit`.
+    let present: BTreeSet<_> =
+        corpus.graph_rows(&args.level, &args.selector, None, args.name.as_deref())?.iter().map(place).collect();
+    if inputs.is_empty() && (derived.is_empty() || !present.is_empty()) {
+        return Err(no_graphs(args));
+    }
+    let stored: BTreeMap<_, _> = derived.iter().map(|row| (place(row), row)).collect();
+    let mut out = Vec::new();
+    for input in &inputs {
+        let standing = match stored.get(&place(input)) {
+            None => Standing::NotDerived,
+            Some(row) if row.graph == promote(&input.graph, &roles) => Standing::Fresh,
+            Some(_) => Standing::Stale,
+        };
+        out.push(UnitStanding { artifact_id: input.artifact_id.clone(), name: input.name.clone(), standing });
+    }
+    for row in &derived {
+        if !present.contains(&place(row)) {
+            out.push(UnitStanding {
+                artifact_id: row.artifact_id.clone(),
+                name: row.name.clone(),
+                standing: Standing::InputGone,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn report_standings(corpus: &Corpus, args: &DeriveArgs, json_output: bool) -> Result<()> {
+    let standings = standings(corpus, args)?;
+    let up_to_date = standings.iter().filter(|unit| unit.standing == Standing::Fresh).count();
+    if json_output {
+        let rows: Vec<_> = standings
+            .iter()
+            .map(|unit| json!({"artifact_id": unit.artifact_id, "name": unit.name, "standing": unit.standing.as_str()}))
+            .collect();
+        println!("{}", serde_json::Value::Array(rows));
+    } else {
+        println!("check {} over {}", plan(args)?.population, args.level);
+        for unit in &standings {
+            println!("{} {}: {}", unit.artifact_id, unit.name, unit.standing.as_str());
+        }
+        println!("{up_to_date} of {} derived units are up to date", standings.len());
+    }
+    if up_to_date < standings.len() {
+        bail!("{} of {} derived units are not up to date", standings.len() - up_to_date, standings.len());
+    }
+    Ok(())
+}
+
+pub fn run(corpus: &mut Corpus, args: &DeriveArgs, json_output: bool) -> Result<()> {
+    if args.check {
+        return report_standings(corpus, args, json_output);
+    }
+    let Plan { roles, role_names, population } = plan(args)?;
 
     let input = corpus.declarations().require(&args.level)?.clone();
     let declaration = derived_declaration(&input)?;
     let recipe = declaration.recipe.as_str().to_string();
-    // Sorted by name, so that the unit's name does not depend on the order the
-    // roles are declared in.
-    let mut role_names: Vec<&str> = roles.iter().map(|role| role.as_str()).collect();
-    role_names.sort_unstable();
-    let population = format!("derive:{DEPENDENCY_STRUCTURE}[{}]", role_names.join("+"));
 
     let rows = corpus.graph_rows(&args.level, &args.selector, args.unit.as_deref(), args.name.as_deref())?;
     if rows.is_empty() {
-        bail!(
-            "no graph at level `{}` matched `{}`{}{}",
-            args.level,
-            args.selector,
-            args.unit.as_deref().map(|unit| format!(" with unit `{unit}`")).unwrap_or_default(),
-            args.name.as_deref().map(|name| format!(" and name `{name}`")).unwrap_or_default(),
-        );
+        return Err(no_graphs(args));
     }
     corpus.declare(declaration)?;
 

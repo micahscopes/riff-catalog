@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use riff_catalog_core::{Dimension, EdgeRole, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl, Status, Unit};
 use riff_catalog_tool::admit_units;
 use riff_catalog_tool::corpus::Corpus;
-use riff_catalog_tool::derive::{DeriveArgs, output_recipe, run};
+use riff_catalog_tool::derive::{DeriveArgs, Standing, output_recipe, run};
 use riff_catalog_tool::node_diff::build;
 
 const RECIPE: &str = "toy-prog/1";
@@ -57,9 +57,13 @@ fn program(name: &str, values: [u64; 3]) -> Graph {
 }
 
 fn unit(name: &str, values: [u64; 3]) -> Unit {
+    unit_in(POPULATION, name, values)
+}
+
+fn unit_in(population: &str, name: &str, values: [u64; 3]) -> Unit {
     Unit {
         recipe: Name::new(RECIPE, "recipe").unwrap(),
-        population: Name::new(POPULATION, "population").unwrap(),
+        population: Name::new(population, "population").unwrap(),
         name: name.to_string(),
         status: Status::Final,
         graph: program(name, values),
@@ -84,6 +88,7 @@ fn derive(corpus: &mut Corpus, roles: &[&str]) -> anyhow::Result<()> {
         roles: roles.iter().map(|role| role.to_string()).collect(),
         unit: None,
         name: None,
+        check: false,
     };
     run(corpus, &args, false)
 }
@@ -218,6 +223,7 @@ fn a_derivation_that_cannot_be_carried_out_is_refused_and_writes_nothing() {
         roles: vec!["call".to_string()],
         unit: None,
         name: None,
+        check: false,
     };
     assert!(message(run(&mut corpus, &args, false)).contains("unknown derivation"));
     args.rule = "dependency-structure/1".to_string();
@@ -228,4 +234,111 @@ fn a_derivation_that_cannot_be_carried_out_is_refused_and_writes_nothing() {
     assert!(message(run(&mut corpus, &args, false)).contains("matched `nowhere`"));
 
     assert_eq!(files(&corpus), before, "no refused run wrote anything");
+}
+
+fn standings(corpus: &Corpus, roles: &[&str]) -> Vec<(String, Standing)> {
+    let args = DeriveArgs {
+        rule: "dependency-structure/1".to_string(),
+        selector: "batch".to_string(),
+        level: RECIPE.to_string(),
+        roles: roles.iter().map(|role| role.to_string()).collect(),
+        unit: None,
+        name: None,
+        check: true,
+    };
+    let mut out: Vec<_> = riff_catalog_tool::derive::standings(corpus, &args)
+        .unwrap()
+        .into_iter()
+        .map(|unit| (unit.artifact_id.split(':').next().unwrap().to_string(), unit.standing))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn left_and_right(left: Standing, right: Standing) -> Vec<(String, Standing)> {
+    vec![("left".to_string(), left), ("right".to_string(), right)]
+}
+
+#[test]
+fn a_check_finds_the_derived_units_that_no_longer_match_their_inputs() {
+    let scratch = Scratch::new("check");
+    let mut corpus = scratch.corpus();
+    two_worlds(&corpus);
+
+    // Nothing derived yet.
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::NotDerived, Standing::NotDerived));
+
+    derive(&mut corpus, &["call"]).unwrap();
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::Fresh, Standing::Fresh));
+    // Another choice of roles is another unit, and it has not been derived.
+    assert_eq!(standings(&corpus, &["call", "reference"]), left_and_right(Standing::NotDerived, Standing::NotDerived));
+
+    // The right world is added again with a different constant: only its
+    // derived unit is out of date.
+    admit_units(&corpus, "right", "batch", &[unit("p", [1, 1, 3])]).unwrap();
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::Fresh, Standing::Stale));
+
+    // A check changes nothing, and fails while a unit is out of date.
+    let files = |corpus: &Corpus| std::fs::read_dir(&corpus.dir).unwrap().count();
+    let before = files(&corpus);
+    let args = DeriveArgs {
+        rule: "dependency-structure/1".to_string(),
+        selector: "batch".to_string(),
+        level: RECIPE.to_string(),
+        roles: vec!["call".to_string()],
+        unit: None,
+        name: None,
+        check: true,
+    };
+    let error = run(&mut corpus, &args, false).expect_err("one unit is stale");
+    assert!(error.to_string().contains("1 of 2 derived units are not up to date"), "{error}");
+    assert_eq!(files(&corpus), before);
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::Fresh, Standing::Stale), "still stale");
+
+    // Deriving again brings it up to date, and then the check passes.
+    derive(&mut corpus, &["call"]).unwrap();
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::Fresh, Standing::Fresh));
+    run(&mut corpus, &args, false).unwrap();
+}
+
+#[test]
+fn a_derived_unit_whose_input_was_removed_is_reported() {
+    let scratch = Scratch::new("gone");
+    let mut corpus = scratch.corpus();
+    two_worlds(&corpus);
+    derive(&mut corpus, &["call"]).unwrap();
+
+    // Adding the right world again with no units replaces what it held.
+    admit_units(&corpus, "right", "batch", &[]).unwrap();
+    assert_eq!(standings(&corpus, &["call"]), left_and_right(Standing::Fresh, Standing::InputGone));
+}
+
+#[test]
+fn a_unit_filter_limits_a_check_without_turning_the_rest_into_orphans() {
+    let scratch = Scratch::new("filter");
+    let mut corpus = scratch.corpus();
+    admit_units(&corpus, "left", "batch", &[unit("p", [1, 1, 1]), unit_in("toy-other", "q", [1, 1, 1])]).unwrap();
+    admit_units(&corpus, "right", "batch", &[unit("p", [1, 1, 2])]).unwrap();
+    derive(&mut corpus, &["call"]).unwrap();
+
+    let mut args = DeriveArgs {
+        rule: "dependency-structure/1".to_string(),
+        selector: "batch".to_string(),
+        level: RECIPE.to_string(),
+        roles: vec!["call".to_string()],
+        unit: Some(POPULATION.to_string()),
+        name: None,
+        check: true,
+    };
+    // Three units are derived. The filter keeps the two of population toy-prog,
+    // and the third is not reported as having lost its input.
+    let found = riff_catalog_tool::derive::standings(&corpus, &args).unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|unit| unit.name == "p" && unit.standing == Standing::Fresh));
+    run(&mut corpus, &args, false).unwrap();
+
+    // A filter that matches no input is an error, not a pass.
+    args.unit = Some("no-such-population".to_string());
+    let error = run(&mut corpus, &args, false).expect_err("nothing matches");
+    assert!(error.to_string().contains("matched `batch` with unit `no-such-population`"), "{error}");
 }

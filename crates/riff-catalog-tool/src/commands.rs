@@ -71,6 +71,9 @@ pub enum CoreCommand {
         /// Restrict to an exact graph name.
         #[arg(long)]
         name: Option<String>,
+        /// Change nothing; say whether the derived units still match the units they come from, and fail if any does not.
+        #[arg(long)]
+        check: bool,
     },
     /// Group corpus units into equivalence classes at a facet.
     Bucket {
@@ -329,8 +332,8 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
         CoreCommand::View { spec, selector, unit, name } => {
             view_cmd::run(corpus, &view_cmd::ViewArgs { spec, selector, unit, name }, json)
         }
-        CoreCommand::Derive { rule, selector, level, roles, unit, name } => {
-            derive::run(corpus, &derive::DeriveArgs { rule, selector, level, roles, unit, name }, json)
+        CoreCommand::Derive { rule, selector, level, roles, unit, name, check } => {
+            derive::run(corpus, &derive::DeriveArgs { rule, selector, level, roles, unit, name, check }, json)
         }
         CoreCommand::Bucket { query, min_size, top } => {
             queries::bucket(corpus, &query.into_query_args(), min_size, top, json)
