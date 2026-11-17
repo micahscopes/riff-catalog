@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use riff_catalog_core::{
     CatalogError, DigestRequest, Dimension, EdgeRole, EntityKey, Graph, GraphKey,
-    HashPolicy, NodeKey, Keys, check_acyclic, digest_graph,
+    HashPolicy, NodeKey, Keys, check_acyclic, digest_graph, node_digests,
 };
 
 fn entity(kind: &str, owner: &str, local: &str) -> NodeKey {
@@ -446,6 +446,29 @@ fn component_reporting() {
             .sum::<usize>(),
         3
     );
+}
+
+/// `node_digests` returns the per-node part of `digest_graph`, field for field,
+/// for a tree and for a graph with a cycle, under both key modes.
+#[test]
+fn node_digests_are_the_per_node_part_of_digest_graph() {
+    let graphs = [literal_graph("demo", 3), recursive_pair("demo", "alpha", 7)];
+    for graph in &graphs {
+        for keys in [Keys::Free, Keys::Bound] {
+            let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy(keys));
+            let whole = digest_graph(&request, graph).unwrap().hashes;
+            let nodes = node_digests(&request, graph).unwrap();
+            assert_eq!(nodes.policy_id, whole.policy_id);
+            assert_eq!(nodes.nodes, whole.nodes);
+            assert_eq!(nodes.components, whole.components);
+            assert_eq!(nodes.component_edges, whole.component_edges);
+        }
+    }
+    let request = DigestRequest::all_dimensions(graph_key("other"), policy(Keys::Free));
+    assert!(matches!(
+        node_digests(&request, &graphs[0]),
+        Err(CatalogError::GraphKeyMismatch { .. })
+    ));
 }
 
 /// WL distinguishes members in asymmetric cycles: a 2-cycle where one member

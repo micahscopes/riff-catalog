@@ -35,7 +35,7 @@ pub use error::CatalogError;
 pub use graph::{ChildEdge, Edge, EdgeRole, Field, Graph, GraphSink, Node};
 pub use hash::{
     ComponentEdge, ComponentHash, DigestRequest, DigestResult, DimensionDigests, GraphHashes,
-    LinkRole, NodeHashes, digest_graph,
+    LinkRole, NodeDigests, NodeHashes, digest_graph, node_digests,
 };
 pub use index::{
     DigestIndex, DigestIndexEntry, FacetIndex, FacetIndexEntry, LookupRequest, LookupResult,

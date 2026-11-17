@@ -304,8 +304,39 @@ pub fn check_recipe(
     if violations.is_empty() { Ok(()) } else { Err(violations) }
 }
 
-/// Compute per-dimension digests for a graph under a policy.
-pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResult, CatalogError> {
+/// The per-node part of a digest result: the digests of every node, the
+/// components and the edges between them, and nothing about the graph as a
+/// whole. This is what matching nodes of two graphs reads; it skips the
+/// whole-graph colour refinements, the bare-shape refinement and the mixed-pairs
+/// mask of [`GraphHashes`].
+///
+/// Every field equals the field of the same name in [`digest_graph`]'s result for
+/// the same request and graph.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDigests {
+    pub policy_id: PolicyId,
+    #[serde(with = "crate::serde_pairs")]
+    pub nodes: BTreeMap<NodeKey, NodeHashes>,
+    /// The strongly connected components of the child and dependency links.
+    pub components: Vec<ComponentHash>,
+    /// The edges between components: with `components`, the condensation DAG.
+    pub component_edges: Vec<ComponentEdge>,
+}
+
+/// The per-node digests, and what the whole-graph pass reads on top of them.
+struct FoldedNodes<'g> {
+    view: view::IndexedGraph<'g>,
+    /// Each node's `tree` digests, by node id.
+    final_digests: Vec<DimensionDigests>,
+    digests: NodeDigests,
+}
+
+/// The steps both entry points share: check the request, index the graph, and
+/// compute the local digests and the condensed fold.
+fn fold_nodes<'g>(
+    request: &DigestRequest,
+    graph: &'g Graph,
+) -> Result<FoldedNodes<'g>, CatalogError> {
     request.policy.check_supported()?;
     if graph.graph_key != request.graph {
         return Err(CatalogError::GraphKeyMismatch {
@@ -331,22 +362,6 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
         component_of,
     } = condensed::condensed_digests(policy, &view, dims, &local)?;
 
-    let mut graph_digests = DimensionDigests::default();
-    let mut colours: BTreeMap<Dimension, Vec<Digest>> = BTreeMap::new();
-    for dimension in dims {
-        let (digest, final_colours) = graph_digest::graph_digest_for_dimension(
-            policy,
-            graph,
-            &view,
-            &final_digests,
-            *dimension,
-        )?;
-        graph_digests.insert(*dimension, digest);
-        colours.insert(*dimension, final_colours);
-    }
-    let (shape, shape_colours) = graph_digest::shape_digest(policy, graph, &view)?;
-    let mixed_pairs = mixed_pairs(&shape_colours, &colours);
-
     let nodes = (0..view.len())
         .map(|id| {
             let key = view.key(id).clone();
@@ -363,10 +378,60 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
         })
         .collect();
 
+    Ok(FoldedNodes {
+        view,
+        final_digests,
+        digests: NodeDigests {
+            policy_id: policy.policy_id(),
+            nodes,
+            components,
+            component_edges,
+        },
+    })
+}
+
+/// Compute the per-node digests of a graph under a policy, without the
+/// whole-graph parts of [`digest_graph`]. Fails for the same reasons.
+pub fn node_digests(request: &DigestRequest, graph: &Graph) -> Result<NodeDigests, CatalogError> {
+    Ok(fold_nodes(request, graph)?.digests)
+}
+
+/// Compute per-dimension digests for a graph under a policy: the per-node
+/// digests of [`node_digests`], then the whole-graph digests.
+pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResult, CatalogError> {
+    let FoldedNodes {
+        view,
+        final_digests,
+        digests:
+            NodeDigests {
+                policy_id,
+                nodes,
+                components,
+                component_edges,
+            },
+    } = fold_nodes(request, graph)?;
+
+    let policy = &request.policy;
+    let mut graph_digests = DimensionDigests::default();
+    let mut colours: BTreeMap<Dimension, Vec<Digest>> = BTreeMap::new();
+    for dimension in &request.dimensions {
+        let (digest, final_colours) = graph_digest::graph_digest_for_dimension(
+            policy,
+            graph,
+            &view,
+            &final_digests,
+            *dimension,
+        )?;
+        graph_digests.insert(*dimension, digest);
+        colours.insert(*dimension, final_colours);
+    }
+    let (shape, shape_colours) = graph_digest::shape_digest(policy, graph, &view)?;
+    let mixed_pairs = mixed_pairs(&shape_colours, &colours);
+
     Ok(DigestResult {
         request: request.clone(),
         hashes: GraphHashes {
-            policy_id: policy.policy_id(),
+            policy_id,
             nodes,
             components,
             component_edges,

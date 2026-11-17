@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use riff_catalog_core::{
     CatalogError, Digest, DigestRequest, Dimension, EdgeRole, Graph, HashPolicy, Keys, Node,
-    NodeKey, digest_graph, joint_graph,
+    NodeKey, joint_graph, node_digests,
 };
 
 use crate::{AlignOptions, NodeId};
@@ -184,7 +184,7 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
     let joint = joint_graph(graph, &options.matching)?;
     let policy = HashPolicy::new(options.level.as_str(), Keys::Free)?;
     let request = DigestRequest::new(graph.graph_key.clone(), policy, [Dimension::Structure])?;
-    let hashes = digest_graph(&request, &joint)?.hashes;
+    let hashes = node_digests(&request, &joint)?;
 
     // Provisional ids in key order, which is the order the hashes list nodes in.
     // They only index the arrays below until the walk assigns the real ids.

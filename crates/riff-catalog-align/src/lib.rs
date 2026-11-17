@@ -3,9 +3,10 @@
 //!
 //! Three stages, each separate so that its cost is paid once:
 //!
-//! 1. [`prepare`] hashes one graph (free keys, one joint digest per node) and
-//!    derives the structure the matcher reads: a structural order, parents,
-//!    children by label, spanning sizes and components.
+//! 1. [`prepare`] hashes one graph (free keys, one joint digest per node, none of
+//!    the whole-graph digests) and derives the structure the matcher reads: a
+//!    structural order, parents, children by label, spanning sizes and
+//!    components.
 //! 2. [`align`] pairs the nodes of two prepared graphs. It hashes nothing. By
 //!    default no node key is read: keys are positions in some recipes, so a
 //!    single insertion would otherwise pair every later node with the wrong
