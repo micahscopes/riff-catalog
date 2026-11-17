@@ -252,7 +252,7 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
   `crates/riff-catalog-core/tests/lean_vectors.rs`: `cargo test` fails when the engine's digests on
   these graphs no longer match the committed file, and the file is brought up to date only by
   regenerating it and running `lake exe check`.
-- The test graphs are small: at most 3 nodes, and cycles only of length 2. None has a field in the
+- The test graphs are small: at most 5 nodes, and cycles only of length 2. None has a field in the
   structure dimension (only node kinds). They use one recipe name, node keys of the `entity` kind
   only (not `derived`), edge roles `reference`, `dependency`, `call` and `origin` only (not
   `graph`, `control`, `data`), and always request all five dimensions.

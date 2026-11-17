@@ -86,10 +86,12 @@ impl DimensionDigests {
 pub struct NodeHashes {
     /// The node's own fields (and kind/key per policy), no context.
     pub local: DimensionDigests,
-    /// The node's context-free digest: Merkle subtree fold (acyclic policies)
-    /// or component context (CondenseScc).
+    /// The node's context-free digest: its own digest and its colour in its
+    /// component, with the digest of the component, which folds in what the
+    /// component reaches along child and dependency links. A node alone in its
+    /// component is the Merkle fold of what it reaches.
     pub tree: DimensionDigests,
-    /// Under CondenseScc: the digests of the component this node belongs to.
+    /// The digests of the component this node belongs to.
     pub component: Option<DimensionDigests>,
     /// Position of the node's component in [`GraphHashes::components`].
     /// Reporting only — never hashed.

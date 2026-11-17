@@ -1,9 +1,11 @@
 //! Final `graph.full` assembly per dimension.
 //!
-//! Meaning: `graph.full` for dimension d names the graph that keeps only d's
-//! facts on the skeleton every dimension shares (nodes, child edges with label
-//! and ordinal, flat and Dependency edges with role and label), up to renaming
-//! of keys in free (anonymous) mode, and exactly in bound (identity) mode.
+//! Intended meaning: `graph.full` for dimension d names the graph that keeps
+//! only d's facts on the skeleton every dimension shares (nodes, child edges
+//! with label and ordinal, flat and Dependency edges with role and label), up
+//! to renaming of keys in free (anonymous) mode, and exactly in bound
+//! (identity) mode. That holds where the final colouring is discrete; where it
+//! is not, colour refinement is the limit, described below.
 //!
 //! A node's per-node digest (`tree`) says what is below it, not where it is.
 //! So the graph digest refines colours over the whole graph: each node starts
