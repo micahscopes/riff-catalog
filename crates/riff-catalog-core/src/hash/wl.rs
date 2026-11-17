@@ -9,7 +9,9 @@
 //! "isomorphic". Isomorphic components always hash equal (no false splits);
 //! adversarial non-isomorphic pairs can collide. The equivalence is the kernel
 //! of this function, versioned by the schema — and the claims layer exists to
-//! govern exactly such residuals.
+//! govern exactly such residuals. The fold reports the components where two
+//! members can end with one colour (`ComponentHash::residual`) and what reaches
+//! them (`ComponentHash::tainted`); see `exactness.rs`. Nothing reported is hashed.
 
 use std::collections::{BTreeMap, BTreeSet};
 

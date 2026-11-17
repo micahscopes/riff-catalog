@@ -16,7 +16,9 @@
 //!
 //! The digest is the bag of final colours plus the bag of edge records written
 //! with colours. Colour refinement cannot separate some regular graphs; equal
-//! digests on such pairs are the documented limit (invariant I5).
+//! digests on such pairs are the documented limit (invariant I5). This
+//! refinement runs over every edge and every node, not inside components, so the
+//! report on components (`ComponentHash::residual`) does not cover it.
 //!
 //! Only the skeleton and d's facts enter, so editing a fact of another
 //! dimension never moves this digest (invariant I2). In free mode no key bytes

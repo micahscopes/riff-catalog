@@ -44,8 +44,17 @@ which are identical apart from variable names, and which have the same structure
 
 - The two graphs are the same after dropping everything outside the facet.
 - It is about the graphs. It says nothing about behavior unless the recipe was built to make it so.
-- A few very regular cyclic graphs can get equal addresses although they differ. `riff-catalog-exact` compares
-  small graphs exactly when that matters.
+- A few very regular graphs can get equal addresses although they differ. A cycle is not needed: two parents with two
+  ordered children each can collide, when one graph gives each parent one child twice and the other gives each parent
+  both children. `riff-catalog-exact` compares small graphs exactly when that matters.
+- The hashing result reports where this can happen for the digests of single nodes. Each strongly connected component
+  lists the dimensions at which two of its members cannot be told apart (`residual`) and the dimensions at which it
+  is residual or reaches a component that is (`tainted`). Where a node's component is not tainted, equal digests of
+  two nodes mean the same structure below them, as unfolded along child and dependency links; a child shared by two
+  parents is not told from two copies. `is_exact(node, dimension)` answers this for one node, and
+  `residual_components()` lists the components. The report is conservative: a ring of identical nodes is listed
+  although its digest is exact. It does not cover the addresses of whole graphs, which refine colours over shared
+  nodes and flat edges as well. Nothing in it is hashed.
 - Hash collisions are assumed not to happen (BLAKE3).
 
 ## Use it with your own data
