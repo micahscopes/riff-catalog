@@ -6,6 +6,7 @@ mod exactness;
 mod graph_digest;
 mod local;
 mod scc;
+mod scoped;
 mod view;
 mod wl;
 
@@ -20,6 +21,8 @@ use crate::key::{GraphKey, NodeKey};
 use crate::policy::{HashPolicy, PolicyId};
 use crate::reference::{Facet, FacetAddress};
 use crate::text::Digest;
+
+pub use scoped::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
 
 /// What to compute: a graph, the encoding contract, and which dimensions.
 ///

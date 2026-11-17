@@ -41,6 +41,7 @@ pub use index::{
     DigestIndex, DigestIndexEntry, FacetIndex, FacetIndexEntry, LookupRequest, LookupResult,
 };
 pub use key::{EntityKey, GraphKey, NodeKey};
+pub use hash::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
 pub use hash::{
     JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_is_exact,
     joint_digest, joint_digests, joint_graph, joint_pass, joint_passes, mask_needs_joint, pair_bit,
