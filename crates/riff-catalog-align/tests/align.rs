@@ -1,5 +1,5 @@
 //! Tests 1 to 12 of the matcher specification, tests of the stages those leave
-//! out, and a benchmark (`--ignored`).
+//! out, and benchmarks (`--ignored`).
 //!
 //! Graphs are made of `t.op` leaves that carry their operation as a structure
 //! fact, `t.blk` blocks of nodes, and a `t.fn` root with a `name` fact. Every node
@@ -1598,4 +1598,339 @@ fn align_one_hundred_thousand_nodes() {
     assert_eq!(d.summary.only_left, 0);
     assert_eq!(d.summary.only_right_blocks as usize, wanted);
     assert_eq!(d.summary.moved + d.summary.own, 0);
+}
+
+// Programs shaped like Hull: many functions, each a sequence of statements
+// drawn from a small set of idioms that repeat across and inside functions
+// (calls of one function with the same literals, `assembly` blocks), with some
+// statements that occur once. Identical blocks give the matcher twins to tell
+// apart, which a graph of distinct leaves never does.
+
+/// Idioms 0 to 5 are calls, 6 to 8 are `let` bindings of a call, 9 to 11 are
+/// `assembly` blocks of two calls. Larger ids are statements that occur once.
+const IDIOMS: u32 = 12;
+
+/// The first literal of an edited statement becomes `LITERAL_EDIT + edit`, a
+/// value that occurs nowhere else.
+const LITERAL_EDIT: u32 = 9_000_000;
+
+/// A statement: which idiom it is, and 0 or the number of the edit that
+/// changed its first literal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stmt {
+    id: u32,
+    edit: u32,
+}
+
+/// A program: the statements of each function, in order.
+type Plan = Vec<Vec<Stmt>>;
+
+/// SplitMix64, so that the programs are the same on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number below `n`.
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+/// A statement for a plan: an idiom in 85 of 100 cases, otherwise one that occurs
+/// once, numbered from `unique`.
+fn draw_statement(rng: &mut Rng, unique: &mut u32) -> Stmt {
+    let id = if rng.below(100) < 85 {
+        rng.below(IDIOMS as usize) as u32
+    } else {
+        *unique += 1;
+        IDIOMS + *unique
+    };
+    Stmt { id, edit: 0 }
+}
+
+/// `functions` functions of `lengths.0` to `lengths.1` statements each. Returns
+/// the plan and the number of unique statements used.
+fn draw_plan(rng: &mut Rng, functions: usize, lengths: (usize, usize)) -> (Plan, u32) {
+    let mut unique = 0;
+    let plan = (0..functions)
+        .map(|_| {
+            let length = lengths.0 + rng.below(lengths.1 - lengths.0 + 1);
+            (0..length)
+                .map(|_| draw_statement(rng, &mut unique))
+                .collect()
+        })
+        .collect();
+    (plan, unique)
+}
+
+fn count_statements(plan: &Plan) -> usize {
+    plan.iter().map(Vec::len).sum()
+}
+
+fn plan_node(b: &mut Builder, kind: &str, facts: &[(Dimension, &str, &str)]) -> NodeKey {
+    let name = format!("n{}", b.count);
+    b.node(&name, kind, facts)
+}
+
+fn plan_literal(b: &mut Builder, value: u32) -> NodeKey {
+    plan_node(
+        b,
+        "h.lit",
+        &[(Dimension::Constants, "value", &value.to_string())],
+    )
+}
+
+/// The nodes of a statement, under no parent; returns its head.
+fn plan_statement(b: &mut Builder, stmt: Stmt) -> NodeKey {
+    let id = stmt.id;
+    // The value of the `k`-th literal, replaced for the first one when edited.
+    let value = |k: u32| {
+        if stmt.edit != 0 && k == 0 {
+            LITERAL_EDIT + stmt.edit
+        } else {
+            id + k
+        }
+    };
+    let call = |b: &mut Builder, kind: &str, callee: String, first: u32, count: u32| {
+        let head = plan_node(b, kind, &[(Dimension::Names, "callee", &callee)]);
+        let args: Vec<NodeKey> = (0..count)
+            .map(|k| plan_literal(b, value(first + k)))
+            .collect();
+        b.seq(&head, "arg", &args);
+        head
+    };
+    match id {
+        0..=5 => call(b, "h.call", format!("g{id}"), 0, id % 3 + 2),
+        6..=8 => {
+            let binding = plan_node(b, "h.let", &[(Dimension::Names, "name", &format!("v{id}"))]);
+            let inner = call(b, "h.call", format!("g{id}"), 0, 2);
+            b.seq(&binding, "value", &[inner]);
+            binding
+        }
+        9..=11 => {
+            let block = plan_node(b, "h.assembly", &[]);
+            let first = call(b, "h.ycall", format!("y{id}a"), 0, 2);
+            let second = call(b, "h.ycall", format!("y{id}b"), 2, 2);
+            b.seq(&block, "body", &[first, second]);
+            block
+        }
+        _ => call(b, "h.call", format!("u{id}"), 0, id % 3 + 1),
+    }
+}
+
+fn build_plan(plan: &Plan) -> Built {
+    let mut b = Builder::new(Spelling::Counter);
+    let program = plan_node(&mut b, "h.program", &[]);
+    let mut functions = Vec::new();
+    for (i, body) in plan.iter().enumerate() {
+        let function = plan_node(
+            &mut b,
+            "h.function",
+            &[(Dimension::Names, "name", &format!("f{i}"))],
+        );
+        let statements: Vec<NodeKey> = body
+            .iter()
+            .map(|&stmt| plan_statement(&mut b, stmt))
+            .collect();
+        b.seq(&function, "body", &statements);
+        functions.push(function);
+    }
+    b.seq(&program, "fn", &functions);
+    b.finish()
+}
+
+/// `changes` new statements, each at a random position of a random function.
+fn insert_statements(plan: &Plan, rng: &mut Rng, mut unique: u32, changes: usize) -> Plan {
+    let mut plan = plan.clone();
+    for _ in 0..changes {
+        let function = rng.below(plan.len());
+        let at = rng.below(plan[function].len() + 1);
+        let stmt = draw_statement(rng, &mut unique);
+        plan[function].insert(at, stmt);
+    }
+    plan
+}
+
+/// `changes` statements, all different, each with its first literal changed.
+fn edit_statements(plan: &Plan, rng: &mut Rng, changes: usize) -> Plan {
+    let mut plan = plan.clone();
+    let mut chosen: BTreeSet<(usize, usize)> = BTreeSet::new();
+    while chosen.len() < changes {
+        let function = rng.below(plan.len());
+        let at = rng.below(plan[function].len());
+        if chosen.insert((function, at)) {
+            plan[function][at].edit = chosen.len() as u32;
+        }
+    }
+    plan
+}
+
+/// `changes` statements, each in a different function, each moved to another
+/// position in its function. A move that leaves the sequence of statements as
+/// it was, because everything it passes is the same idiom, is drawn again.
+fn move_statements(plan: &Plan, rng: &mut Rng, changes: usize) -> Plan {
+    assert!(changes <= plan.len());
+    let mut plan = plan.clone();
+    let mut functions: Vec<usize> = (0..plan.len()).collect();
+    for k in 0..changes {
+        let pick = k + rng.below(functions.len() - k);
+        functions.swap(k, pick);
+        let function = functions[k];
+        loop {
+            let from = rng.below(plan[function].len());
+            let to = rng.below(plan[function].len());
+            let mut moved = plan[function].clone();
+            let stmt = moved.remove(from);
+            moved.insert(to, stmt);
+            if moved != plan[function] {
+                plan[function] = moved;
+                break;
+            }
+        }
+    }
+    plan
+}
+
+fn hull_options() -> AlignOptions {
+    AlignOptions::new(
+        LEVEL,
+        [Dimension::Structure, Dimension::Names, Dimension::Constants],
+    )
+}
+
+/// What aligning one variant against the original gave.
+struct Variant {
+    name: &'static str,
+    millis: u128,
+    summary: Summary,
+    gave_up_gaps: u32,
+}
+
+impl Variant {
+    fn line(&self) -> String {
+        let s = &self.summary;
+        format!(
+            "align {}: {} ms; only_left {} only_right {} moved {} own {} below {} gave_up_gaps {}",
+            self.name,
+            self.millis,
+            s.only_left,
+            s.only_right,
+            s.moved,
+            s.own,
+            s.below,
+            self.gave_up_gaps
+        )
+    }
+}
+
+fn align_variant(name: &'static str, left: &Built, right: &Built) -> Variant {
+    let options = hull_options();
+    let (l, r) = (
+        prepare(left.graph.clone(), &options).unwrap(),
+        prepare(right.graph.clone(), &options).unwrap(),
+    );
+    let started = Instant::now();
+    let a = align(&l, &r).unwrap();
+    let millis = started.elapsed().as_millis();
+    let compared: BTreeSet<Dimension> = options.matching.clone();
+    let d = classify(&l, &r, &a, &compared);
+    Variant {
+        name,
+        millis,
+        summary: d.summary,
+        gave_up_gaps: a.gave_up_gaps,
+    }
+}
+
+/// The three variants of one program: `changes` statements inserted, edited and
+/// moved. The numbers of every variant are printed (`--nocapture`) before any is
+/// checked.
+fn check_repeated_idioms(
+    functions: usize,
+    lengths: (usize, usize),
+    changes: usize,
+) -> [Variant; 3] {
+    let mut rng = Rng(0x5EED_C0DE_0F48_554C);
+    let (plan, unique) = draw_plan(&mut rng, functions, lengths);
+    let original = build_plan(&plan);
+    let size = original.graph.nodes.len();
+    let statements = count_statements(&plan);
+
+    let inserted = build_plan(&insert_statements(&plan, &mut rng, unique, changes));
+    let edited = build_plan(&edit_statements(&plan, &mut rng, changes));
+    let moved = build_plan(&move_statements(&plan, &mut rng, changes));
+    let inserted_nodes = inserted.graph.nodes.len() - size;
+    assert_eq!(edited.graph.nodes.len(), size);
+    assert_eq!(moved.graph.nodes.len(), size);
+
+    let variants = [
+        align_variant("inserted", &original, &inserted),
+        align_variant("edited", &original, &edited),
+        align_variant("moved", &original, &moved),
+    ];
+    println!(
+        "{size} nodes, {statements} statements in {functions} functions; \
+         {changes} statements inserted ({inserted_nodes} nodes), edited, moved"
+    );
+    for variant in &variants {
+        println!("{}", variant.line());
+    }
+
+    let [insert, edit, shift] = &variants;
+    // (a) Exactly the inserted nodes are one-sided, on the right.
+    assert_eq!(
+        insert.summary.only_right as usize,
+        inserted_nodes,
+        "{}",
+        insert.line()
+    );
+    assert_eq!(insert.summary.only_left, 0, "{}", insert.line());
+    // (b) Exactly the edited literals differ, and nothing is one-sided.
+    assert_eq!(edit.summary.own as usize, changes, "{}", edit.line());
+    assert_eq!(
+        edit.summary.only_left + edit.summary.only_right,
+        0,
+        "{}",
+        edit.line()
+    );
+    // (c) Nothing is one-sided, and each moved statement is reported as moved.
+    assert_eq!(
+        shift.summary.only_left + shift.summary.only_right,
+        0,
+        "{}",
+        shift.line()
+    );
+    assert!(shift.summary.moved as usize >= changes, "{}", shift.line());
+    variants
+}
+
+/// The behaviour of the matcher on repeated idioms, on a program of a few
+/// hundred nodes.
+#[test]
+fn repeated_idioms_are_matched_in_a_small_program() {
+    let [insert, edit, shift] = check_repeated_idioms(6, (14, 20), 3);
+    assert_eq!(
+        insert.gave_up_gaps + edit.gave_up_gaps + shift.gave_up_gaps,
+        0
+    );
+}
+
+/// About 20,000 nodes: 110 functions of 30 to 50 statements, with 1 percent of
+/// the statements inserted, edited and moved, `cargo test --release -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "benchmark: run with --release -- --ignored --nocapture"]
+fn align_a_hull_like_program_with_repeated_idioms() {
+    let [insert, edit, shift] = check_repeated_idioms(110, (30, 50), 44);
+    assert_eq!(
+        insert.gave_up_gaps + edit.gave_up_gaps + shift.gave_up_gaps,
+        0
+    );
 }
