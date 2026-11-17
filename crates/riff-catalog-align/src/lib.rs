@@ -19,6 +19,7 @@
 //! decides a tie, except between nodes whose digests are equal, which content
 //! cannot tell apart.
 
+mod align;
 pub mod lcs;
 mod prepare;
 
@@ -26,6 +27,7 @@ use std::collections::BTreeSet;
 
 use riff_catalog_core::{Dimension, EdgeRole};
 
+pub use align::align;
 pub use prepare::{Prepared, prepare};
 
 /// A node of one [`Prepared`] graph: its position in the structural order.
