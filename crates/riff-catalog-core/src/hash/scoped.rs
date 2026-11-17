@@ -123,6 +123,16 @@ pub enum ScopedUnavailable {
 }
 
 /// What the scoped fold says about one node, or about the whole graph.
+///
+/// Compare nodes through [`digest`](Self::digest), at one dimension, and never
+/// compare whole `ScopedNode` values to decide whether two nodes agree. The
+/// derived equality is structural: an `Unavailable` value holds the key of the
+/// offending node, so two values that report the same fault compare unequal
+/// when the keys differ, although no digest depends on a key under
+/// [`Keys::Free`](crate::policy::Keys::Free). An `Available` value holds the
+/// digests of every requested dimension together with their flags, so it also
+/// differs when only a dimension that the comparison does not care about
+/// differs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopedNode {
