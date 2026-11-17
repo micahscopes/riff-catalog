@@ -280,7 +280,9 @@ fn moves(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<Option<Move>> {
                                 in_order[c as usize] += 1;
                             }
                         } else {
-                            for (k, _) in lcs(&lt, &rt) {
+                            // Every token is a distinct node id, unique on each side, so
+                            // the subsequence never runs out of anchors.
+                            for (k, _) in lcs(&lt, &rt).pairs {
                                 in_order[kept[k] as usize] += 1;
                             }
                         }

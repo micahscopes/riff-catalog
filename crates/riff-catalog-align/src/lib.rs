@@ -105,6 +105,12 @@ pub struct Alignment {
     pub left: Vec<Option<(NodeId, MatchedBy)>>,
     /// For each right node, its partner.
     pub right: Vec<Option<NodeId>>,
+    /// How many gaps of a common subsequence were too large to solve exactly
+    /// and had no token to anchor on, so that nothing was paired there by the
+    /// subsequence. Zero unless a group of siblings is very long and made of
+    /// repeats; the nodes in such a gap may then be reported as only on one
+    /// side, apart from what later steps pair.
+    pub gave_up_gaps: u32,
 }
 
 /// How a paired node moved.

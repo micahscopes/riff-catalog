@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use riff_catalog_core::Digest;
 
-use crate::lcs::lcs;
+use crate::lcs::{Lcs, lcs};
 use crate::prepare::{Child, NONE, Prepared, is_set};
 use crate::{AlignOptions, Alignment, KeyUse, MatchedBy, NodeId};
 
@@ -37,6 +37,7 @@ pub fn align(l: &Prepared, r: &Prepared, options: &AlignOptions) -> Alignment {
         left: vec![None; l.len()],
         right: vec![None; r.len()],
         work: VecDeque::new(),
+        gave_up_gaps: 0,
     };
     if options.keys == KeyUse::Anchor {
         aligner.anchor();
@@ -50,6 +51,7 @@ pub fn align(l: &Prepared, r: &Prepared, options: &AlignOptions) -> Alignment {
     Alignment {
         left: aligner.left,
         right: aligner.right,
+        gave_up_gaps: aligner.gave_up_gaps,
     }
 }
 
@@ -90,6 +92,9 @@ struct Aligner<'a, 'g> {
     right: Vec<Option<NodeId>>,
     /// Pairs whose children are still to be matched in context.
     work: VecDeque<(u32, u32)>,
+    /// The gaps, summed over every common subsequence, that were too large to
+    /// solve and had nothing to anchor on.
+    gave_up_gaps: u32,
 }
 
 impl<'a, 'g> Aligner<'a, 'g> {
@@ -401,7 +406,11 @@ impl<'a, 'g> Aligner<'a, 'g> {
             })
             .collect();
 
-        let pairs = lcs(&lt, &rt);
+        let Lcs {
+            pairs,
+            gave_up_gaps,
+        } = lcs(&lt, &rt);
+        self.gave_up_gaps += gave_up_gaps;
         for &(i, j) in &pairs {
             let (c, d) = (lv[i], rv[j]);
             if self.left_free(c) && self.right_free(d) {
@@ -473,7 +482,12 @@ impl<'a, 'g> Aligner<'a, 'g> {
             .iter()
             .map(|&y| r.nodes[y as usize].kind.as_str())
             .collect();
-        for (i, j) in lcs(&lk, &rk) {
+        let Lcs {
+            pairs,
+            gave_up_gaps,
+        } = lcs(&lk, &rk);
+        self.gave_up_gaps += gave_up_gaps;
+        for (i, j) in pairs {
             let (x, y) = (ul[i], ur[j]);
             if self.left_free(x) && self.right_free(y) {
                 self.pair_and_queue(x, y, MatchedBy::Sequence);

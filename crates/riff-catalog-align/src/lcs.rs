@@ -10,21 +10,35 @@ use std::hash::Hash;
 /// anchors.
 pub const TABLE_LIMIT: usize = 1 << 22;
 
-/// Pairs `(i, j)`, increasing in both, with `a[i] == b[j]`.
+/// A common subsequence of two token slices, and whether it is complete.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lcs {
+    /// Pairs `(i, j)`, increasing in both, with `a[i] == b[j]`.
+    pub pairs: Vec<(usize, usize)>,
+    /// How many gaps were above the table limit with no anchor in them, so that
+    /// nothing is paired there although more tokens may be common. Zero when the
+    /// result is a longest common subsequence.
+    pub gave_up_gaps: u32,
+}
+
+/// A common subsequence of `a` and `b`; a longest one unless `gave_up_gaps`
+/// is not zero.
 ///
 /// The common prefix and suffix are paired first. The middle is solved exactly
 /// when `len(a) * len(b)` is at most [`TABLE_LIMIT`]: the table is walked back
 /// from the end, and on a tie the left element is dropped. Above the limit, the
 /// tokens that occur exactly once on each side are anchors, the longest
 /// increasing run of them is kept, and the gaps between anchors follow the same
-/// rule. A gap above the limit with no anchor yields no pairs.
-pub fn lcs<T: Eq + Hash>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
+/// rule. A gap above the limit with no anchor yields no pairs and is counted in
+/// [`Lcs::gave_up_gaps`].
+pub fn lcs<T: Eq + Hash>(a: &[T], b: &[T]) -> Lcs {
     enum Work {
         Range(usize, usize, usize, usize),
         Pair(usize, usize),
     }
 
     let mut out = Vec::new();
+    let mut gave_up_gaps = 0;
     let mut stack = vec![Work::Range(0, a.len(), 0, b.len())];
     while let Some(work) = stack.pop() {
         let (alo, ahi, blo, bhi) = match work {
@@ -66,6 +80,7 @@ pub fn lcs<T: Eq + Hash>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
         }
         let anchors = patience(&a[alo..ahi], &b[blo..bhi]);
         if anchors.is_empty() {
+            gave_up_gaps += 1;
             continue;
         }
         let (mut ai, mut bj) = (alo, blo);
@@ -79,7 +94,10 @@ pub fn lcs<T: Eq + Hash>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
         pieces.push(Work::Range(ai, ahi, bj, bhi));
         stack.extend(pieces.into_iter().rev());
     }
-    out
+    Lcs {
+        pairs: out,
+        gave_up_gaps,
+    }
 }
 
 /// The exact answer by a direction table, for slices whose product of lengths
@@ -198,30 +216,30 @@ mod tests {
 
     #[test]
     fn a_swap_keeps_the_first_element_of_the_left_side() {
-        assert_eq!(lcs(&['A', 'B'], &['B', 'A']), [(0, 1)]);
+        assert_eq!(lcs(&['A', 'B'], &['B', 'A']).pairs, [(0, 1)]);
     }
 
     #[test]
     fn repeated_tokens_pair_around_an_insertion() {
-        assert_eq!(lcs(&['A', 'A'], &['A', 'X', 'A']), [(0, 0), (1, 2)]);
+        assert_eq!(lcs(&['A', 'A'], &['A', 'X', 'A']).pairs, [(0, 0), (1, 2)]);
     }
 
     #[test]
     fn empty_and_disjoint_inputs_have_no_pairs() {
         let none: [char; 0] = [];
-        assert!(lcs(&none, &['A']).is_empty());
-        assert!(lcs(&['A'], &none).is_empty());
-        assert!(lcs(&['A', 'B'], &['C', 'D']).is_empty());
+        assert!(lcs(&none, &['A']).pairs.is_empty());
+        assert!(lcs(&['A'], &none).pairs.is_empty());
+        assert!(lcs(&['A', 'B'], &['C', 'D']).pairs.is_empty());
     }
 
     #[test]
     fn equal_inputs_pair_in_order() {
-        assert_eq!(lcs(&[1, 2, 3], &[1, 2, 3]), [(0, 0), (1, 1), (2, 2)]);
+        assert_eq!(lcs(&[1, 2, 3], &[1, 2, 3]).pairs, [(0, 0), (1, 1), (2, 2)]);
     }
 
     #[test]
     fn the_prefix_is_paired_before_a_later_repeat() {
-        assert_eq!(lcs(&['A', 'A'], &['A']), [(0, 0)]);
+        assert_eq!(lcs(&['A', 'A'], &['A']).pairs, [(0, 0)]);
     }
 
     #[test]
@@ -237,7 +255,7 @@ mod tests {
         for _ in 0..200 {
             let a: Vec<u64> = (0..next(30)).map(|_| next(4)).collect();
             let b: Vec<u64> = (0..next(30)).map(|_| next(4)).collect();
-            let pairs = lcs(&a, &b);
+            let pairs = lcs(&a, &b).pairs;
             assert!(
                 is_common_subsequence(&a, &b, &pairs),
                 "{a:?} {b:?} {pairs:?}"
@@ -254,7 +272,7 @@ mod tests {
             .map(|i| if i % 10 == 0 { 10_000 + i } else { i })
             .collect();
         assert!(a.len() * b.len() > TABLE_LIMIT);
-        let pairs = lcs(&a, &b);
+        let pairs = lcs(&a, &b).pairs;
         assert!(is_common_subsequence(&a, &b, &pairs));
         assert_eq!(pairs.len(), 2700);
     }
@@ -274,7 +292,7 @@ mod tests {
         // No common prefix or suffix, and above the table limit.
         assert_ne!(a[1], b[1]);
         assert!(a.len() * b.len() > TABLE_LIMIT);
-        let pairs = lcs(&a, &b);
+        let pairs = lcs(&a, &b).pairs;
         assert!(is_common_subsequence(&a, &b, &pairs));
         assert!(pairs.len() >= 100, "all anchors are kept: {}", pairs.len());
         // The gaps are solved exactly, so the result is the sum over the blocks.
@@ -286,7 +304,70 @@ mod tests {
     fn a_large_gap_without_anchors_gives_up_without_looping() {
         let a: Vec<u32> = (0..3000).map(|i| i % 3).collect();
         let b: Vec<u32> = (0..3000).map(|i| (i + 1) % 3).collect();
-        let pairs = lcs(&a, &b);
-        assert!(is_common_subsequence(&a, &b, &pairs));
+        let found = lcs(&a, &b);
+        assert!(is_common_subsequence(&a, &b, &found.pairs));
+        assert_eq!(found.gave_up_gaps, 1);
+    }
+
+    #[test]
+    fn one_repeated_token_gives_up_when_the_ends_differ() {
+        // Left: one odd token, then 2,999 copies of `1`; right: the copies, then
+        // another odd token. No prefix or suffix is common, no token is unique on
+        // both sides, and 3,000 x 3,000 is above the table limit.
+        let a: Vec<u32> = std::iter::once(0)
+            .chain(std::iter::repeat_n(1, 2999))
+            .collect();
+        let b: Vec<u32> = std::iter::repeat_n(1, 2999)
+            .chain(std::iter::once(2))
+            .collect();
+        assert!(a.len() * b.len() > TABLE_LIMIT);
+        let found = lcs(&a, &b);
+        assert!(found.pairs.is_empty());
+        assert_eq!(found.gave_up_gaps, 1);
+
+        // The same token alone is trimmed from both ends and nothing is left to give
+        // up on.
+        let same = vec![1u32; 3000];
+        let found = lcs(&same, &same);
+        assert_eq!(found.pairs.len(), 3000);
+        assert_eq!(found.gave_up_gaps, 0);
+    }
+
+    #[test]
+    fn exact_results_say_nothing_was_given_up() {
+        assert_eq!(lcs(&['A', 'B'], &['B', 'A']).gave_up_gaps, 0);
+        let a: Vec<u32> = (0..3000).collect();
+        let b: Vec<u32> = (0..3000)
+            .map(|i| if i % 10 == 0 { 10_000 + i } else { i })
+            .collect();
+        assert_eq!(lcs(&a, &b).gave_up_gaps, 0);
+    }
+
+    #[test]
+    fn each_gap_without_anchors_is_counted() {
+        // One unique anchor, `11`, with a gap of repeats above the limit before it
+        // and another after it. Each gap starts with a token on the left and ends
+        // with a token on the right that the other side does not have.
+        const REPEATS: usize = 2_099;
+        let gap = |first: u32, last: u32| {
+            let left: Vec<u32> = std::iter::once(first)
+                .chain(std::iter::repeat_n(1, REPEATS))
+                .collect();
+            let right: Vec<u32> = std::iter::repeat_n(1, REPEATS)
+                .chain(std::iter::once(last))
+                .collect();
+            (left, right)
+        };
+        let (mut a, mut b) = gap(100, 102);
+        let (after_a, after_b) = gap(101, 103);
+        const { assert!((REPEATS + 1) * (REPEATS + 1) > TABLE_LIMIT) };
+        a.push(11);
+        b.push(11);
+        a.extend(after_a);
+        b.extend(after_b);
+        let found = lcs(&a, &b);
+        assert!(is_common_subsequence(&a, &b, &found.pairs));
+        assert_eq!(found.pairs, [(REPEATS + 1, REPEATS + 1)]);
+        assert_eq!(found.gave_up_gaps, 2);
     }
 }

@@ -317,6 +317,7 @@ impl Run<'_> {
                 None => assert_eq!(self.d.right[y], NodeChange::OnlyRight),
             }
         }
+        assert_eq!(self.a.gave_up_gaps, 0, "no common subsequence gave up");
         let paired = self.a.left.iter().flatten().count() as u32;
         assert_eq!(self.d.summary.only_left, self.l.len() as u32 - paired);
         assert_eq!(self.d.summary.only_right, self.r.len() as u32 - paired);
@@ -1268,6 +1269,41 @@ fn a_node_is_numbered_inside_its_parents_range() {
     assert!(b.0 < p.0 && p.0 < b.0 + prepared.size(b));
     assert_eq!(prepared.parent(p), Some(b));
     assert_eq!(prepared.parent(id("root")), None);
+}
+
+/// A group of siblings that is long and made of one repeated statement, with a
+/// different statement at the start on the left and at the end on the right: no
+/// end is common and no digest is unique, so the subsequence has nothing to
+/// anchor on and says so. The repeats are paired afterwards by equal digest.
+#[test]
+fn a_long_group_of_repeats_reports_that_the_subsequence_gave_up() {
+    const COPIES: usize = 2_999;
+    let copies = || (0..COPIES).map(|i| leaf_op(&format!("t{i}"), "t"));
+    let first: Vec<Tree> = std::iter::once(leaf("x")).chain(copies()).collect();
+    let second: Vec<Tree> = copies().chain(std::iter::once(leaf("y"))).collect();
+    let (left, right) = (
+        program(Spelling::Counter, &first),
+        program(Spelling::Counter, &second),
+    );
+    let options = options(KeyUse::Ignore);
+    let (l, r) = (
+        prepare(&left.graph, &options).unwrap(),
+        prepare(&right.graph, &options).unwrap(),
+    );
+    let a = align(&l, &r, &options);
+    assert_eq!(a.gave_up_gaps, 1);
+
+    let d = classify(&l, &r, &a, &compared());
+    assert_eq!(
+        d.summary,
+        Summary {
+            moved: 1,
+            own: 1,
+            links: 1,
+            ..summary()
+        },
+        "the repeats pair in order; the odd statements pair by kind"
+    );
 }
 
 /// A chain of `depth` nodes, each the only child of the one above; the node
