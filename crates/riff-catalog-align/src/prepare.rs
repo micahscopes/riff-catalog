@@ -53,6 +53,9 @@ pub struct Prepared<'g> {
     pub(crate) ids: HashMap<&'g NodeKey, u32>,
     /// The node's context-free digest over the matching facts, free keys.
     pub(crate) digest: Vec<Digest>,
+    /// The digest of the node's own facts and kind alone, free keys: what it
+    /// says about itself, apart from its children and dependencies.
+    pub(crate) local: Vec<Digest>,
     /// The node's colour in its component, free keys.
     pub(crate) colour: Vec<Digest>,
     /// Children by (label, ordinal, digest, id).
@@ -198,12 +201,20 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
     };
 
     let mut tdigest: Vec<Digest> = Vec::with_capacity(n);
+    let mut tlocal: Vec<Digest> = Vec::with_capacity(n);
     let mut tcolour: Vec<Digest> = Vec::with_capacity(n);
     let mut tcomp: Vec<u32> = Vec::with_capacity(n);
     for (key, hashed) in &hashes.nodes {
         let digest =
             hashed
                 .tree
+                .get(Dimension::Structure)
+                .ok_or(CatalogError::MissingDimension {
+                    dimension: Dimension::Structure.as_str(),
+                })?;
+        let local =
+            hashed
+                .local
                 .get(Dimension::Structure)
                 .ok_or(CatalogError::MissingDimension {
                     dimension: Dimension::Structure.as_str(),
@@ -215,6 +226,7 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
             .and_then(|colours| colours.get(Dimension::Structure))
             .ok_or_else(|| missing(key))?;
         tdigest.push(*digest);
+        tlocal.push(*local);
         tcolour.push(*colour);
         tcomp.push(hashed.component_index);
     }
@@ -274,6 +286,7 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
     let keys: Vec<&'g NodeKey> = order.iter().map(|&t| tkeys[t as usize]).collect();
     let nodes: Vec<&'g Node> = order.iter().map(|&t| tnodes[t as usize]).collect();
     let digest: Vec<Digest> = order.iter().map(|&t| tdigest[t as usize]).collect();
+    let local: Vec<Digest> = order.iter().map(|&t| tlocal[t as usize]).collect();
     let colour: Vec<Digest> = order.iter().map(|&t| tcolour[t as usize]).collect();
     let comp_of: Vec<u32> = order.iter().map(|&t| tcomp[t as usize]).collect();
     let span_parent: Vec<u32> = order
@@ -388,6 +401,7 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
         nodes,
         ids,
         digest,
+        local,
         colour,
         children,
         parents,

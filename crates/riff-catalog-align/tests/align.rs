@@ -45,6 +45,8 @@ struct Builder {
 enum Tree {
     Op(String, String),
     Blk(String, Vec<Tree>),
+    /// A block with a `name` fact, so that its own facts can differ.
+    Named(String, String, Vec<Tree>),
 }
 
 /// An operation whose name is its text.
@@ -68,6 +70,11 @@ fn block(name: &str, ops: &[&str]) -> Tree {
 
 fn blk(name: &str, kids: Vec<Tree>) -> Tree {
     Tree::Blk(name.into(), kids)
+}
+
+/// A block whose `name` fact is `fact`.
+fn named_blk(name: &str, fact: &str, kids: Vec<Tree>) -> Tree {
+    Tree::Named(name.into(), fact.into(), kids)
 }
 
 impl Builder {
@@ -128,13 +135,24 @@ impl Builder {
     fn tree(&mut self, tree: &Tree) -> NodeKey {
         match tree {
             Tree::Op(name, op) => self.op(name, op),
-            Tree::Blk(name, kids) => {
-                let node = self.node(name, "t.blk", &[]);
-                let keys: Vec<NodeKey> = kids.iter().map(|kid| self.tree(kid)).collect();
-                self.seq(&node, "body", &keys);
-                node
+            Tree::Blk(name, kids) => self.container(name, &[], kids),
+            Tree::Named(name, fact, kids) => {
+                self.container(name, &[(Dimension::Names, "name", fact)], kids)
             }
         }
+    }
+
+    /// A `t.blk` node with the given facts and `kids` in order under `body`.
+    fn container(
+        &mut self,
+        name: &str,
+        facts: &[(Dimension, &str, &str)],
+        kids: &[Tree],
+    ) -> NodeKey {
+        let node = self.node(name, "t.blk", facts);
+        let keys: Vec<NodeKey> = kids.iter().map(|kid| self.tree(kid)).collect();
+        self.seq(&node, "body", &keys);
+        node
     }
 
     fn root(&mut self) -> NodeKey {
@@ -471,21 +489,31 @@ fn two_groups_in_a_sequence(under_first: bool) -> Built {
     b.finish()
 }
 
-/// The groups of test 4 under one label and with different names: a gap of
-/// two containers is paired by overlap before it is paired by kind, so the
-/// group that holds the block on the right is the partner of the group that
-/// held it on the left, and the block has not moved.
+/// Test 4 under one label: the groups differ in their own facts, so overlap in
+/// a gap does not pair a group with the other one. Each pairs with the group
+/// of its kind in the same place, and the block is the one that moved.
 #[test]
-fn containers_in_one_gap_pair_by_overlap_before_kind() {
+fn groups_in_one_sequence_pair_by_kind_not_by_overlap() {
     let left = two_groups_in_a_sequence(true);
     let right = two_groups_in_a_sequence(false);
     let run = run(&left, &right, KeyUse::Ignore);
+    assert_eq!(
+        run.d.summary,
+        Summary {
+            moved: 1,
+            links: 2,
+            below: 1,
+            ..summary()
+        }
+    );
     run.expect_pair("A", "A", MatchedBy::IdenticalSubtree);
-    run.expect_pair("k1", "k2", MatchedBy::ContainerOverlap);
-    run.expect_pair("k2", "k1", MatchedBy::Sequence);
-    assert_eq!(run.diff("A").moved, None);
+    run.expect_pair("k1", "k1", MatchedBy::Sequence);
+    run.expect_pair("k2", "k2", MatchedBy::Sequence);
+    assert_eq!(run.diff("A").moved, Some(Move::Reparented));
+    assert!(run.diff("k1").links && run.diff("k2").links);
+    assert!(run.diff("k1").own.is_empty() && run.diff("k2").own.is_empty());
+    assert!(run.diff("root").below && !run.diff("root").links);
     assert_eq!(run.d.summary.only_left + run.d.summary.only_right, 0);
-    assert_eq!(run.diff("k1").own, [Dimension::Names].into());
 }
 
 // 5. One operation changes inside a block.
@@ -540,6 +568,35 @@ fn a_partly_changed_block_is_recovered_by_overlap() {
     assert_eq!(run.diff("c").own, [Dimension::Structure].into());
     assert!(run.diff("B").below);
     assert!(run.diff("root").links);
+}
+
+/// Test 6 with the block's own `name` fact changed as well: overlap in a gap
+/// needs equal own facts, so the block is paired by kind, in place, instead.
+#[test]
+fn a_block_with_changed_own_facts_is_not_paired_by_overlap_in_a_gap() {
+    let sub1 = block("S1", &["p", "q"]);
+    let sub2 = block("S2", &["r", "s"]);
+    let changed = |fact: &str, op: &str| {
+        named_blk(
+            "B",
+            fact,
+            vec![sub1.clone(), sub2.clone(), leaf_op("c", op)],
+        )
+    };
+    let left = program(Spelling::Counter, &[leaf("a"), changed("f", "old")]);
+    let right = program(
+        Spelling::Counter,
+        &[leaf("a"), leaf("x"), changed("g", "new")],
+    );
+    let run = run(&left, &right, KeyUse::Ignore);
+    assert!(run.only_right("x"));
+    run.expect_pair("B", "B", MatchedBy::Sequence);
+    assert_eq!(run.diff("B").own, [Dimension::Names].into());
+    run.expect_pair("S1", "S1", MatchedBy::IdenticalSubtree);
+    run.expect_pair("S2", "S2", MatchedBy::IdenticalSubtree);
+    run.expect_pair("c", "c", MatchedBy::Sequence);
+    assert_eq!(run.d.summary.only_left, 0);
+    assert_eq!(run.d.summary.only_right, 1);
 }
 
 // 7. A block that occurs twice, with an insertion between the copies.

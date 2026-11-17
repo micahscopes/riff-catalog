@@ -21,8 +21,9 @@ const MAX_SCORED_PAIRS: usize = 4096;
 /// 1. Identical subtrees of at least `min_global` nodes that are unique on both
 ///    sides, largest first, with the nodes below their heads.
 /// 2. The roots, then inside each pair of paired nodes, their children by label:
-///    sequences by longest common subsequence and then by overlap and kind inside
-///    the gaps, unordered groups by digest, overlap and kind.
+///    sequences by longest common subsequence and then, inside the gaps, by
+///    overlap between containers with equal own facts and by kind; unordered
+///    groups by digest, overlap and kind.
 /// 3. Identical subtrees that repeat, by where they sit.
 /// 4. Containers from the bottom up, by how much of their matched content lies
 ///    in the same container on the other side.
@@ -424,13 +425,14 @@ impl<'a, 'g> Aligner<'a, 'g> {
     }
 
     /// The unpaired nodes between two anchors of a sequence: pair containers by
-    /// overlap, then what remains by kind in order.
+    /// overlap when their own facts are equal, then what remains by kind in
+    /// order.
     fn gap(&mut self, mut ul: Vec<u32>, mut ur: Vec<u32>) {
         if ul.is_empty() || ur.is_empty() {
             return;
         }
         let (l, r) = (self.l, self.r);
-        self.overlap_pairs(&ul, &ur);
+        self.overlap_pairs(&ul, &ur, true);
         ul.retain(|&x| self.left_free(x));
         ur.retain(|&y| self.right_free(y));
         let lk: Vec<&str> = ul
@@ -492,7 +494,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
         if ul.is_empty() || ur.is_empty() {
             return;
         }
-        self.overlap_pairs(&ul, &ur);
+        self.overlap_pairs(&ul, &ur, false);
 
         let mut left_kinds: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
         let mut right_kinds: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
@@ -521,8 +523,9 @@ impl<'a, 'g> Aligner<'a, 'g> {
     /// Pair containers of one kind whose matched descendants largely coincide:
     /// the shared count is the matched descendants of one whose partners lie below
     /// the other, and the share is twice that over the sum of the two sizes. Best
-    /// share first, then the lower left id, then the lower right id.
-    fn overlap_pairs(&mut self, ul: &[u32], ur: &[u32]) {
+    /// share first, then the lower left id, then the lower right id. With
+    /// `same_local`, only containers whose own facts are equal are candidates.
+    fn overlap_pairs(&mut self, ul: &[u32], ur: &[u32], same_local: bool) {
         let (l, r) = (self.l, self.r);
         let mut lefts: Vec<u32> = ul.iter().copied().filter(|&x| self.left_free(x)).collect();
         let mut rights: Vec<u32> = ur.iter().copied().filter(|&y| self.right_free(y)).collect();
@@ -548,6 +551,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 let b = rights[at - 1];
                 if partner < b + r.size[b as usize]
                     && l.nodes[a as usize].kind == r.nodes[b as usize].kind
+                    && (!same_local || l.local[a as usize] == r.local[b as usize])
                 {
                     hits.push(at - 1);
                 }
