@@ -349,6 +349,13 @@ fn summary() -> Summary {
 
 const SPELLINGS: [Spelling; 3] = [Spelling::Counter, Spelling::Reversed, Spelling::Scrambled];
 
+/// Every spelling on the left against every spelling on the right.
+fn spelling_pairs() -> impl Iterator<Item = (Spelling, Spelling)> {
+    SPELLINGS
+        .into_iter()
+        .flat_map(|left| SPELLINGS.into_iter().map(move |right| (left, right)))
+}
+
 // 1. Equal graphs.
 #[test]
 fn equal_graphs_match_completely() {
@@ -703,35 +710,40 @@ fn a_block_with_changed_own_facts_is_not_paired_by_overlap_in_a_gap() {
     assert_eq!(run.d.summary.only_right, 1);
 }
 
-// 7. A block that occurs twice, with an insertion between the copies.
+// 7. A block that occurs twice, with an insertion between the copies. Twins are
+// where key order could leak, so every spelling on each side is tried.
 #[test]
 fn twin_blocks_pair_in_order_around_an_insertion() {
-    let left = program(
-        Spelling::Counter,
-        &[block("A1", &["p", "q", "r"]), block("A2", &["p", "q", "r"])],
-    );
-    let right = program(
-        Spelling::Counter,
-        &[
-            block("A1", &["p", "q", "r"]),
-            leaf("X"),
-            block("A2", &["p", "q", "r"]),
-        ],
-    );
-    let run = run(&left, &right, KeyUse::Ignore);
-    assert_eq!(
-        run.d.summary,
-        Summary {
-            only_right: 1,
-            only_right_blocks: 1,
-            links: 1,
-            ..summary()
-        }
-    );
-    run.expect_pair("A1", "A1", MatchedBy::IdenticalSubtree);
-    run.expect_pair("A2", "A2", MatchedBy::IdenticalSubtree);
-    assert!(run.only_right("X"));
-    assert_eq!(run.d.summary.moved, 0);
+    for (left_spelling, right_spelling) in spelling_pairs() {
+        let left = program(
+            left_spelling,
+            &[block("A1", &["p", "q", "r"]), block("A2", &["p", "q", "r"])],
+        );
+        let right = program(
+            right_spelling,
+            &[
+                block("A1", &["p", "q", "r"]),
+                leaf("X"),
+                block("A2", &["p", "q", "r"]),
+            ],
+        );
+        let run = run(&left, &right, KeyUse::Ignore);
+        let context = format!("{left_spelling:?} against {right_spelling:?}");
+        assert_eq!(
+            run.d.summary,
+            Summary {
+                only_right: 1,
+                only_right_blocks: 1,
+                links: 1,
+                ..summary()
+            },
+            "{context}"
+        );
+        run.expect_pair("A1", "A1", MatchedBy::IdenticalSubtree);
+        run.expect_pair("A2", "A2", MatchedBy::IdenticalSubtree);
+        assert!(run.only_right("X"), "{context}");
+        assert_eq!(run.d.summary.moved, 0, "{context}");
+    }
 }
 
 // 8. An unordered group gains a member and is reordered.
@@ -1056,8 +1068,8 @@ fn anchored_matching_without_common_keys_is_content_matching() {
 // Stage 3: twins that context cannot pair.
 #[test]
 fn twins_that_context_cannot_pair_are_paired_across_parents() {
-    let build = |first: &[&str], second: &[&str]| {
-        let mut b = Builder::new(Spelling::Counter);
+    let build = |spelling: Spelling, first: &[&str], second: &[&str]| {
+        let mut b = Builder::new(spelling);
         let root = b.root();
         let mut groups = Vec::new();
         for (name, copies) in [("k1", first), ("k2", second)] {
@@ -1073,24 +1085,35 @@ fn twins_that_context_cannot_pair_are_paired_across_parents() {
         b.child(&root, "k2", 0, &groups[1]);
         b.finish()
     };
-    let left = build(&["A1"], &["A2"]);
-    let right = build(&[], &["B1", "B2"]);
-    let run = run(&left, &right, KeyUse::Ignore);
-    // The copy under k2 pairs with the first copy under k2 on the right, in context.
-    assert_eq!(
-        run.partner("A2"),
-        Some(("B1".into(), MatchedBy::IdenticalSubtree))
-    );
-    // The copy under k1 has no copy beside it; it pairs with the remaining copy by
-    // position, and has moved to another parent.
-    assert_eq!(
-        run.partner("A1"),
-        Some(("B2".into(), MatchedBy::IdenticalSubtree))
-    );
-    assert_eq!(run.diff("A1").moved, Some(Move::Reparented));
-    assert_eq!(run.diff("A2").moved, None);
-    assert_eq!(run.d.summary.only_left + run.d.summary.only_right, 0);
-    assert!(run.diff("k1").links && run.diff("k2").links);
+    // Twins are where key order could leak, so every spelling on each side is tried.
+    for (left_spelling, right_spelling) in spelling_pairs() {
+        let left = build(left_spelling, &["A1"], &["A2"]);
+        let right = build(right_spelling, &[], &["B1", "B2"]);
+        let run = run(&left, &right, KeyUse::Ignore);
+        let context = format!("{left_spelling:?} against {right_spelling:?}");
+        // The copy under k2 pairs with the first copy under k2 on the right, in
+        // context.
+        assert_eq!(
+            run.partner("A2"),
+            Some(("B1".into(), MatchedBy::IdenticalSubtree)),
+            "{context}"
+        );
+        // The copy under k1 has no copy beside it; it pairs with the remaining copy
+        // by position, and has moved to another parent.
+        assert_eq!(
+            run.partner("A1"),
+            Some(("B2".into(), MatchedBy::IdenticalSubtree)),
+            "{context}"
+        );
+        assert_eq!(run.diff("A1").moved, Some(Move::Reparented), "{context}");
+        assert_eq!(run.diff("A2").moved, None, "{context}");
+        assert_eq!(
+            run.d.summary.only_left + run.d.summary.only_right,
+            0,
+            "{context}"
+        );
+        assert!(run.diff("k1").links && run.diff("k2").links, "{context}");
+    }
 }
 
 // Stage 4: containers under labels that differ.
