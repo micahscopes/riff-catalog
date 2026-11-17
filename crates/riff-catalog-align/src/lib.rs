@@ -20,6 +20,7 @@
 //! cannot tell apart.
 
 mod align;
+mod classify;
 pub mod lcs;
 mod prepare;
 
@@ -28,6 +29,7 @@ use std::collections::BTreeSet;
 use riff_catalog_core::{Dimension, EdgeRole};
 
 pub use align::align;
+pub use classify::classify;
 pub use prepare::{Prepared, prepare};
 
 /// A node of one [`Prepared`] graph: its position in the structural order.
