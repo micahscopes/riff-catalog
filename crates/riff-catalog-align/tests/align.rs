@@ -439,6 +439,36 @@ fn swapped_blocks_report_one_reorder() {
     run.expect_pair("B", "B", MatchedBy::IdenticalSubtree);
 }
 
+/// Test 3 with siblings too small for the global stage: the subsequence keeps
+/// one of the two, and the other, equal on both sides, is paired and reported as
+/// reordered, not as a deletion and an insertion.
+#[test]
+fn swapped_small_siblings_report_one_reorder() {
+    let swapped = |left: &[&str], right: &[&str]| {
+        let tree = |names: &[&str]| names.iter().map(|name| leaf(name)).collect::<Vec<_>>();
+        let (left, right) = (
+            program(Spelling::Counter, &tree(left)),
+            program(Spelling::Counter, &tree(right)),
+        );
+        let run = run(&left, &right, KeyUse::Ignore);
+        let moved: Vec<&str> = left
+            .named
+            .keys()
+            .filter(|name| run.diff(name).moved.is_some())
+            .map(String::as_str)
+            .collect();
+        assert_eq!(run.d.summary.only_left + run.d.summary.only_right, 0);
+        assert!(run.diff("root").links);
+        for name in left.named.keys().filter(|name| *name != "root") {
+            assert_eq!(run.how(name), MatchedBy::IdenticalSubtree, "`{name}`");
+        }
+        moved.into_iter().map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(swapped(&["p", "q"], &["q", "p"]), ["q"]);
+    // One node moves from the end to the front.
+    assert_eq!(swapped(&["p", "q", "r"], &["r", "p", "q"]), ["r"]);
+}
+
 /// A root with two children under their own labels, `k1` and `k2`, each a group
 /// node; the block `A` hangs under one of them.
 fn two_groups(spelling: Spelling, under_first: bool) -> Built {

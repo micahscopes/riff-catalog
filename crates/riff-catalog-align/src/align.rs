@@ -21,9 +21,10 @@ const MAX_SCORED_PAIRS: usize = 4096;
 /// 1. Identical subtrees of at least `min_global` nodes that are unique on both
 ///    sides, largest first, with the nodes below their heads.
 /// 2. The roots, then inside each pair of paired nodes, their children by label:
-///    sequences by longest common subsequence and then, inside the gaps, by
-///    overlap between containers with equal own facts and by kind; unordered
-///    groups by digest, overlap and kind.
+///    sequences by longest common subsequence, then equal siblings the
+///    subsequence left out, then, inside the gaps, by overlap between containers
+///    with equal own facts and by kind; unordered groups by digest, overlap and
+///    kind.
 /// 3. Identical subtrees that repeat, by where they sit.
 /// 4. Containers from the bottom up, by how much of their matched content lies
 ///    in the same container on the other side.
@@ -359,7 +360,8 @@ impl<'a, 'g> Aligner<'a, 'g> {
     }
 
     /// An ordered group: the longest common subsequence of what is left of the
-    /// group, then each gap between its pairs.
+    /// group, then the children still unpaired whose digests are equal, wherever
+    /// they sit, then each gap between the subsequence's pairs.
     fn seq_group(&mut self, x: u32, y: u32, gl: &[Child], gr: &[Child]) {
         let (l, r) = (self.l, self.r);
         let label = gl[0].label;
@@ -406,6 +408,10 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 self.pair(c, d, MatchedBy::IdenticalSubtree);
             }
         }
+        // What the subsequence left out and the other side has too, in another
+        // place: a small sibling that moved. The anchors stay, so only the nodes
+        // outside the subsequence are reported as moved.
+        self.pair_equal(&lv, &rv);
         let (mut from_left, mut from_right) = (0, 0);
         for k in 0..=pairs.len() {
             let (to_left, to_right) = pairs.get(k).copied().unwrap_or((lv.len(), rv.len()));
@@ -451,12 +457,22 @@ impl<'a, 'g> Aligner<'a, 'g> {
         }
     }
 
-    /// An unordered group: equal digests pair in id order, then containers by
-    /// overlap, then the only node of a kind on each side.
-    fn set_group(&mut self, ul: &[u32], ur: &[u32]) {
+    /// Pair the free nodes of two groups that have equal digests: both sides
+    /// sorted by digest, and each run of equal digests zipped in id order, so
+    /// that no key decides which twin pairs with which. Returns the nodes that
+    /// are still free, in digest order.
+    fn pair_equal(&mut self, ul: &[u32], ur: &[u32]) -> (Vec<u32>, Vec<u32>) {
         let (l, r) = (self.l, self.r);
-        let mut ls: Vec<(Digest, u32)> = ul.iter().map(|&x| (l.digest[x as usize], x)).collect();
-        let mut rs: Vec<(Digest, u32)> = ur.iter().map(|&y| (r.digest[y as usize], y)).collect();
+        let mut ls: Vec<(Digest, u32)> = ul
+            .iter()
+            .filter(|&&x| self.left_free(x))
+            .map(|&x| (l.digest[x as usize], x))
+            .collect();
+        let mut rs: Vec<(Digest, u32)> = ur
+            .iter()
+            .filter(|&&y| self.right_free(y))
+            .map(|&y| (r.digest[y as usize], y))
+            .collect();
         ls.sort_unstable();
         ls.dedup();
         rs.sort_unstable();
@@ -480,7 +496,6 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 }
             }
         }
-
         let ul: Vec<u32> = ls
             .iter()
             .map(|entry| entry.1)
@@ -491,6 +506,14 @@ impl<'a, 'g> Aligner<'a, 'g> {
             .map(|entry| entry.1)
             .filter(|&y| self.right_free(y))
             .collect();
+        (ul, ur)
+    }
+
+    /// An unordered group: equal digests pair in id order, then containers by
+    /// overlap, then the only node of a kind on each side.
+    fn set_group(&mut self, ul: &[u32], ur: &[u32]) {
+        let (l, r) = (self.l, self.r);
+        let (ul, ur) = self.pair_equal(ul, ur);
         if ul.is_empty() || ur.is_empty() {
             return;
         }
