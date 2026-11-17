@@ -6,12 +6,14 @@
 //! 1. [`prepare`] hashes one graph (free keys, one joint digest per node, none of
 //!    the whole-graph digests) and derives the structure the matcher reads: a
 //!    structural order, parents, children by label, spanning sizes and
-//!    components.
-//! 2. [`align`] pairs the nodes of two prepared graphs. It hashes nothing. By
-//!    default no node key is read: keys are positions in some recipes, so a
-//!    single insertion would otherwise pair every later node with the wrong
-//!    partner. [`KeyUse::Anchor`] pairs equal keys first, for recipes whose keys
-//!    mean something.
+//!    components. The [`Prepared`] graph owns what it reads and remembers the
+//!    options it was prepared with, so it can be kept between versions.
+//! 2. [`align`] pairs the nodes of two prepared graphs, which must have been
+//!    prepared with equal options. It hashes nothing. By default no node key
+//!    is read: keys are positions in some recipes, so a single insertion would
+//!    otherwise pair every later node with the wrong partner.
+//!    [`KeyUse::Anchor`] pairs equal keys first, for recipes whose keys mean
+//!    something.
 //! 3. [`classify`] reads the pairing and the stored fields and reports, for a
 //!    chosen set of compared dimensions, what differs. Several choices reuse one
 //!    pairing.
@@ -26,19 +28,22 @@ pub mod lcs;
 mod prepare;
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use riff_catalog_core::{Dimension, EdgeRole};
+use serde::{Deserialize, Serialize};
 
 pub use align::align;
 pub use classify::classify;
-pub use prepare::{Prepared, prepare};
+pub use prepare::{Link, Prepared, prepare};
 
 /// A node of one [`Prepared`] graph: its position in the structural order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeId(pub u32);
 
 /// Whether node keys take part in matching.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum KeyUse {
     /// Keys are not read.
     Ignore,
@@ -46,8 +51,10 @@ pub enum KeyUse {
     Anchor,
 }
 
-/// What to hash and how to match.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What to hash and how to match. The options are fixed when a graph is
+/// prepared; two graphs can be aligned only if they were prepared with equal
+/// options.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlignOptions {
     /// The recipe level the hash policy is named after.
     pub level: String,
@@ -79,7 +86,8 @@ impl AlignOptions {
 }
 
 /// Why two nodes were paired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MatchedBy {
     /// Equal keys ([`KeyUse::Anchor`]).
     Key,
@@ -100,7 +108,7 @@ pub enum MatchedBy {
 }
 
 /// The pairing of two prepared graphs, by node id.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Alignment {
     /// For each left node, its partner and why it was paired.
     pub left: Vec<Option<(NodeId, MatchedBy)>>,
@@ -115,7 +123,8 @@ pub struct Alignment {
 }
 
 /// How a paired node moved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Move {
     /// Its parent and label on one side do not correspond to its parent and
     /// label on the other.
@@ -126,7 +135,7 @@ pub enum Move {
 }
 
 /// What differs between two paired nodes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairDiff {
     /// Set when the node moved.
     pub moved: Option<Move>,
@@ -141,7 +150,8 @@ pub struct PairDiff {
 }
 
 /// What became of one node.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeChange {
     /// Unpaired, on the left.
     OnlyLeft,
@@ -153,7 +163,7 @@ pub enum NodeChange {
 
 /// An edge outside the recursive fold whose count differs between the sides.
 /// Both ends are paired; the ids are the left graph's.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EdgeDiff {
     /// The edge's source, in the left graph's ids.
     pub source: NodeId,
@@ -168,7 +178,7 @@ pub struct EdgeDiff {
 }
 
 /// Counts over a [`Differences`]; a pair is counted once.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     /// Left nodes with no partner.
     pub only_left: u32,
@@ -192,7 +202,7 @@ pub struct Summary {
 
 /// What differs between two graphs under one pairing and one set of compared
 /// dimensions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Differences {
     /// One entry per left node, by id.
     pub left: Vec<NodeChange>,
@@ -201,3 +211,28 @@ pub struct Differences {
     pub edges: Vec<EdgeDiff>,
     pub summary: Summary,
 }
+
+/// Why two prepared graphs could not be aligned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlignError {
+    /// The graphs were prepared with different options, so that their digests
+    /// do not say whether the nodes agree.
+    OptionsDiffer {
+        left: Box<AlignOptions>,
+        right: Box<AlignOptions>,
+    },
+}
+
+impl fmt::Display for AlignError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OptionsDiffer { left, right } => write!(
+                f,
+                "the graphs were prepared with different options: {left:?} and {right:?}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for AlignError {}

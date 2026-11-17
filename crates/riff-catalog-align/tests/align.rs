@@ -6,11 +6,12 @@
 //! has a logical name that tests use to find it, whatever its key is spelled.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 use riff_catalog_align::{
-    AlignOptions, Alignment, Differences, KeyUse, MatchedBy, Move, NodeChange, NodeId, PairDiff,
-    Prepared, Summary, align, classify, prepare,
+    AlignError, AlignOptions, Alignment, Differences, KeyUse, MatchedBy, Move, NodeChange, NodeId,
+    PairDiff, Prepared, Summary, align, classify, prepare,
 };
 use riff_catalog_core::{CatalogError, Dimension, EdgeRole, EntityKey, Graph, GraphKey, NodeKey};
 
@@ -29,7 +30,7 @@ enum Spelling {
 }
 
 struct Built {
-    graph: Graph,
+    graph: Arc<Graph>,
     named: BTreeMap<String, NodeKey>,
 }
 
@@ -161,7 +162,7 @@ impl Builder {
 
     fn finish(self) -> Built {
         Built {
-            graph: self.graph,
+            graph: Arc::new(self.graph),
             named: self.named,
         }
     }
@@ -198,8 +199,8 @@ fn compared() -> BTreeSet<Dimension> {
 struct Run<'g> {
     left: &'g Built,
     right: &'g Built,
-    l: Prepared<'g>,
-    r: Prepared<'g>,
+    l: Prepared,
+    r: Prepared,
     a: Alignment,
     d: Differences,
 }
@@ -209,9 +210,9 @@ fn run<'g>(left: &'g Built, right: &'g Built, keys: KeyUse) -> Run<'g> {
 }
 
 fn run_with<'g>(left: &'g Built, right: &'g Built, options: &AlignOptions) -> Run<'g> {
-    let l = prepare(&left.graph, options).unwrap();
-    let r = prepare(&right.graph, options).unwrap();
-    let a = align(&l, &r, options);
+    let l = prepare(left.graph.clone(), options).unwrap();
+    let r = prepare(right.graph.clone(), options).unwrap();
+    let a = align(&l, &r).unwrap();
     let d = classify(&l, &r, &a, &compared());
     let run = Run {
         left,
@@ -1272,7 +1273,7 @@ fn matching_needs_structure() {
     let mut options = options(KeyUse::Ignore);
     options.matching = [Dimension::Names].into();
     assert!(matches!(
-        prepare(&graph.graph, &options),
+        prepare(graph.graph.clone(), &options),
         Err(CatalogError::MissingDimension { .. })
     ));
 }
@@ -1283,7 +1284,7 @@ fn a_node_is_numbered_inside_its_parents_range() {
         Spelling::Reversed,
         &[leaf("a"), block("B", &["p", "q"]), leaf("b")],
     );
-    let prepared = prepare(&built.graph, &options(KeyUse::Ignore)).unwrap();
+    let prepared = prepare(built.graph.clone(), &options(KeyUse::Ignore)).unwrap();
     let id = |name: &str| prepared.id_of(&built.named[name]).unwrap();
     assert_eq!(id("root"), NodeId(0));
     assert_eq!(prepared.size(id("root")), 6);
@@ -1292,6 +1293,146 @@ fn a_node_is_numbered_inside_its_parents_range() {
     assert!(b.0 < p.0 && p.0 < b.0 + prepared.size(b));
     assert_eq!(prepared.parent(p), Some(b));
     assert_eq!(prepared.parent(id("root")), None);
+}
+
+/// The two sides of a comparison must have been prepared with equal options:
+/// with another level, other matching dimensions or another use of keys, their
+/// digests would differ for reasons that have nothing to do with the graphs.
+#[test]
+fn graphs_prepared_with_different_options_are_not_aligned() {
+    let built = program(Spelling::Counter, &[leaf("a"), leaf("b")]);
+    let base = options(KeyUse::Ignore);
+    let prepared = prepare(built.graph.clone(), &base).unwrap();
+    assert_eq!(prepared.options(), &base);
+    assert!(align(&prepared, &prepared).is_ok());
+
+    let mut other_level = base.clone();
+    other_level.level = "t/2".into();
+    let mut other_matching = base.clone();
+    other_matching.matching = [Dimension::Structure].into();
+    let mut other_keys = base.clone();
+    other_keys.keys = KeyUse::Anchor;
+    let mut other_threshold = base.clone();
+    other_threshold.min_global = 4;
+    for other in [other_level, other_matching, other_keys, other_threshold] {
+        let right = prepare(built.graph.clone(), &other).unwrap();
+        let error = align(&prepared, &right).unwrap_err();
+        assert_eq!(
+            error,
+            AlignError::OptionsDiffer {
+                left: Box::new(base.clone()),
+                right: Box::new(other.clone())
+            }
+        );
+        assert!(align(&right, &prepared).is_err());
+        assert!(error.to_string().contains("different options"));
+    }
+}
+
+/// A prepared graph borrows nothing: it can be moved to another thread, outlive
+/// the handle it was prepared from and be aligned later.
+#[test]
+fn a_prepared_graph_outlives_the_handle_it_was_made_from() {
+    fn owned<T: 'static + Send + Sync>(value: T) -> T {
+        value
+    }
+    let options = options(KeyUse::Ignore);
+    let prepare_one = |kids: &[Tree]| {
+        let built = program(Spelling::Counter, kids);
+        prepare(built.graph, &options).unwrap()
+    };
+    let left = owned(prepare_one(&[leaf("a"), leaf("b")]));
+    let right = owned(prepare_one(&[leaf("a"), leaf("x"), leaf("b")]));
+    let (left, right) = std::thread::spawn(move || (left, right)).join().unwrap();
+    let a = align(&left, &right).unwrap();
+    let d = classify(&left, &right, &a, &compared());
+    assert_eq!(d.summary.only_right, 1);
+    assert_eq!(left.graph().nodes.len(), 3);
+}
+
+/// What a layout reads from a prepared graph.
+#[test]
+fn a_prepared_graph_lists_its_roots_and_children() {
+    let built = program(
+        Spelling::Reversed,
+        &[leaf("a"), block("B", &["p", "q"]), leaf("b")],
+    );
+    let prepared = prepare(built.graph.clone(), &options(KeyUse::Ignore)).unwrap();
+    let id = |name: &str| prepared.id_of(&built.named[name]).unwrap();
+
+    assert_eq!(prepared.roots().collect::<Vec<_>>(), [id("root")]);
+    assert_eq!(prepared.kind(id("root")), "t.fn");
+    assert_eq!(prepared.kind(id("B")), "t.blk");
+    assert_eq!(prepared.key(id("B")), &built.named["B"]);
+    assert_eq!(prepared.node(id("B/p")).kind.as_str(), "t.op");
+
+    let links: Vec<(&str, u32, NodeId)> = prepared
+        .children(id("root"))
+        .map(|link| (link.label, link.ordinal, link.id))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("body", 0, id("a")),
+            ("body", 1, id("B")),
+            ("body", 2, id("b"))
+        ]
+    );
+    assert_eq!(prepared.children(id("a")).count(), 0);
+    assert_eq!(
+        prepared.size(id("B")) as usize,
+        prepared.children(id("B")).count() + 1
+    );
+}
+
+/// The result types serialize, with names that a script can read, and read back
+/// as they were.
+#[test]
+fn results_serialize_and_read_back() {
+    let left = program(
+        Spelling::Counter,
+        &[leaf("a"), leaf("b"), block("B", &["p"])],
+    );
+    let right = program(
+        Spelling::Counter,
+        &[leaf("a"), leaf("x"), block("B", &["p"])],
+    );
+    let run = run(&left, &right, KeyUse::Ignore);
+
+    let alignment = serde_json::to_string(&run.a).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Alignment>(&alignment).unwrap(),
+        run.a
+    );
+    let differences = serde_json::to_string(&run.d).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Differences>(&differences).unwrap(),
+        run.d
+    );
+    let options = options(KeyUse::Anchor);
+    let text = serde_json::to_string(&options).unwrap();
+    assert_eq!(
+        serde_json::from_str::<AlignOptions>(&text).unwrap(),
+        options
+    );
+
+    let value = serde_json::to_value(&run.d).unwrap();
+    assert_eq!(value["summary"]["only_left"], 0);
+    assert_eq!(value["left"][0]["matched"][1], "root");
+    let changed = value["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|change| change["matched"][2]["own"][0] == "structure")
+        .count();
+    assert_eq!(changed, 1);
+    assert_eq!(serde_json::to_value(NodeId(7)).unwrap(), 7);
+    assert_eq!(serde_json::to_value(KeyUse::Anchor).unwrap(), "anchor");
+    assert_eq!(serde_json::to_value(Move::Reordered).unwrap(), "reordered");
+    assert_eq!(
+        serde_json::to_value(NodeChange::OnlyLeft).unwrap(),
+        "only_left"
+    );
 }
 
 /// A group of siblings that is long and made of one repeated statement, with a
@@ -1310,10 +1451,10 @@ fn a_long_group_of_repeats_reports_that_the_subsequence_gave_up() {
     );
     let options = options(KeyUse::Ignore);
     let (l, r) = (
-        prepare(&left.graph, &options).unwrap(),
-        prepare(&right.graph, &options).unwrap(),
+        prepare(left.graph.clone(), &options).unwrap(),
+        prepare(right.graph.clone(), &options).unwrap(),
     );
-    let a = align(&l, &r, &options);
+    let a = align(&l, &r).unwrap();
     assert_eq!(a.gave_up_gaps, 1);
 
     let d = classify(&l, &r, &a, &compared());
@@ -1432,12 +1573,12 @@ fn align_one_hundred_thousand_nodes() {
     let options = options(KeyUse::Ignore);
     let started = Instant::now();
     let (l, r) = (
-        prepare(&left.graph, &options).unwrap(),
-        prepare(&right.graph, &options).unwrap(),
+        prepare(left.graph.clone(), &options).unwrap(),
+        prepare(right.graph.clone(), &options).unwrap(),
     );
     let prepared = started.elapsed();
     let started = Instant::now();
-    let a = align(&l, &r, &options);
+    let a = align(&l, &r).unwrap();
     let aligned = started.elapsed();
     let started = Instant::now();
     let d = classify(&l, &r, &a, &compared());

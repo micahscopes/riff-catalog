@@ -7,13 +7,18 @@ use riff_catalog_core::Digest;
 
 use crate::lcs::{Lcs, lcs};
 use crate::prepare::{Child, NONE, Prepared, is_set};
-use crate::{AlignOptions, Alignment, KeyUse, MatchedBy, NodeId};
+use crate::{AlignError, AlignOptions, Alignment, KeyUse, MatchedBy, NodeId};
 
 /// Candidate pairs of one digest bucket above which its two sides are zipped in
 /// order instead of scored.
 const MAX_SCORED_PAIRS: usize = 4096;
 
-/// Pair the nodes of two prepared graphs.
+/// Pair the nodes of two prepared graphs. The thresholds and the use of keys are
+/// those the graphs were prepared with.
+///
+/// Fails with [`AlignError::OptionsDiffer`] when the graphs were prepared with
+/// different options: digests made under another level or other matching
+/// dimensions do not say whether nodes agree.
 ///
 /// Stages, in order:
 ///
@@ -29,7 +34,14 @@ const MAX_SCORED_PAIRS: usize = 4096;
 /// 4. Containers from the bottom up, by how much of their matched content lies
 ///    in the same container on the other side.
 /// 5. Cycles no earlier stage paired, member by member through colour refinement.
-pub fn align(l: &Prepared, r: &Prepared, options: &AlignOptions) -> Alignment {
+pub fn align(l: &Prepared, r: &Prepared) -> Result<Alignment, AlignError> {
+    if l.options != r.options {
+        return Err(AlignError::OptionsDiffer {
+            left: Box::new(l.options.clone()),
+            right: Box::new(r.options.clone()),
+        });
+    }
+    let options = &l.options;
     let mut aligner = Aligner {
         l,
         r,
@@ -48,11 +60,11 @@ pub fn align(l: &Prepared, r: &Prepared, options: &AlignOptions) -> Alignment {
     aligner.repeated(&entries, &repeated);
     aligner.containers();
     aligner.cycles();
-    Alignment {
+    Ok(Alignment {
         left: aligner.left,
         right: aligner.right,
         gave_up_gaps: aligner.gave_up_gaps,
-    }
+    })
 }
 
 /// What the common subsequence of two groups of children compares: nodes
@@ -84,9 +96,9 @@ struct Overlap {
     total: u64,
 }
 
-struct Aligner<'a, 'g> {
-    l: &'a Prepared<'g>,
-    r: &'a Prepared<'g>,
+struct Aligner<'a> {
+    l: &'a Prepared,
+    r: &'a Prepared,
     options: &'a AlignOptions,
     left: Vec<Option<(NodeId, MatchedBy)>>,
     right: Vec<Option<NodeId>>,
@@ -97,7 +109,7 @@ struct Aligner<'a, 'g> {
     gave_up_gaps: u32,
 }
 
-impl<'a, 'g> Aligner<'a, 'g> {
+impl Aligner<'_> {
     fn left_free(&self, x: u32) -> bool {
         self.left[x as usize].is_none()
     }
@@ -154,8 +166,8 @@ impl<'a, 'g> Aligner<'a, 'g> {
             let (mut i, mut j) = (0, 0);
             while i < lc.len() && j < rc.len() {
                 let (a, b) = (lc[i], rc[j]);
-                let order = (a.label, a.ordinal, &l.digest[a.id as usize]).cmp(&(
-                    b.label,
+                let order = (&a.label, a.ordinal, &l.digest[a.id as usize]).cmp(&(
+                    &b.label,
                     b.ordinal,
                     &r.digest[b.id as usize],
                 ));
@@ -178,15 +190,24 @@ impl<'a, 'g> Aligner<'a, 'g> {
     /// Stage 0: nodes with equal keys.
     fn anchor(&mut self) {
         let (l, r) = (self.l, self.r);
+        // Both sides in key order, so that equal keys meet.
         let mut pairs = Vec::new();
-        for x in 0..l.len() as u32 {
-            if let Some(&y) = r.ids.get(l.keys[x as usize])
-                && self.right_free(y)
-            {
-                self.set(x, y, MatchedBy::Key);
-                pairs.push((x, y));
+        let (mut i, mut j) = (0, 0);
+        while i < l.by_key.len() && j < r.by_key.len() {
+            let (x, y) = (l.by_key[i], r.by_key[j]);
+            match l.keys[x as usize].cmp(&r.keys[y as usize]) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    self.set(x, y, MatchedBy::Key);
+                    pairs.push((x, y));
+                    i += 1;
+                    j += 1;
+                }
             }
         }
+        // The pairs are worked off in the order of the left ids, whatever the keys are.
+        pairs.sort_unstable();
         for (x, y) in pairs {
             if l.digest[x as usize] == r.digest[y as usize] {
                 self.zip_below(x, y);
@@ -200,7 +221,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
     fn root_pair(&self) -> Option<(u32, u32)> {
         let (l, r) = (self.l, self.r);
         match (&l.roots[..], &r.roots[..]) {
-            (&[x], &[y]) if l.nodes[x as usize].kind == r.nodes[y as usize].kind => Some((x, y)),
+            (&[x], &[y]) if l.kinds[x as usize] == r.kinds[y as usize] => Some((x, y)),
             _ => None,
         }
     }
@@ -338,7 +359,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
         let rg: Vec<&[Child]> = r.groups(y).collect();
         let (mut i, mut j) = (0, 0);
         while i < lg.len() && j < rg.len() {
-            match lg[i][0].label.cmp(rg[j][0].label) {
+            match lg[i][0].label.cmp(&rg[j][0].label) {
                 std::cmp::Ordering::Less => i += 1,
                 std::cmp::Ordering::Greater => j += 1,
                 std::cmp::Ordering::Equal => {
@@ -369,7 +390,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
     /// they sit, then each gap between the subsequence's pairs.
     fn seq_group(&mut self, x: u32, y: u32, gl: &[Child], gr: &[Child]) {
         let (l, r) = (self.l, self.r);
-        let label = gl[0].label;
+        let label = &gl[0].label;
         // A node paired with something outside this group is not part of it.
         let lv: Vec<u32> = gl
             .iter()
@@ -378,7 +399,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 None => true,
                 Some(m) => r.parents[m as usize]
                     .iter()
-                    .any(|p| p.parent == y && p.label == label),
+                    .any(|p| p.parent == y && p.label == *label),
             })
             .collect();
         let rv: Vec<u32> = gr
@@ -388,7 +409,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 None => true,
                 Some(c) => l.parents[c.0 as usize]
                     .iter()
-                    .any(|p| p.parent == x && p.label == label),
+                    .any(|p| p.parent == x && p.label == *label),
             })
             .collect();
         let lt: Vec<Token> = lv
@@ -455,33 +476,21 @@ impl<'a, 'g> Aligner<'a, 'g> {
         // Per kind: how many nodes the gap holds on the left and on the right.
         let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
         for &x in &ul {
-            counts
-                .entry(l.nodes[x as usize].kind.as_str())
-                .or_default()
-                .0 += 1;
+            counts.entry(l.kinds[x as usize].as_ref()).or_default().0 += 1;
         }
         for &y in &ur {
-            counts
-                .entry(r.nodes[y as usize].kind.as_str())
-                .or_default()
-                .1 += 1;
+            counts.entry(r.kinds[y as usize].as_ref()).or_default().1 += 1;
         }
         ul.retain(|&x| {
-            let (on_left, on_right) = counts[l.nodes[x as usize].kind.as_str()];
+            let (on_left, on_right) = counts[l.kinds[x as usize].as_ref()];
             on_left == on_right
         });
         ur.retain(|&y| {
-            let (on_left, on_right) = counts[r.nodes[y as usize].kind.as_str()];
+            let (on_left, on_right) = counts[r.kinds[y as usize].as_ref()];
             on_left == on_right
         });
-        let lk: Vec<&str> = ul
-            .iter()
-            .map(|&x| l.nodes[x as usize].kind.as_str())
-            .collect();
-        let rk: Vec<&str> = ur
-            .iter()
-            .map(|&y| r.nodes[y as usize].kind.as_str())
-            .collect();
+        let lk: Vec<&str> = ul.iter().map(|&x| l.kinds[x as usize].as_ref()).collect();
+        let rk: Vec<&str> = ur.iter().map(|&y| r.kinds[y as usize].as_ref()).collect();
         let Lcs {
             pairs,
             gave_up_gaps,
@@ -561,13 +570,13 @@ impl<'a, 'g> Aligner<'a, 'g> {
         let mut right_kinds: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
         for &x in ul.iter().filter(|&&x| self.left_free(x)) {
             left_kinds
-                .entry(l.nodes[x as usize].kind.as_str())
+                .entry(l.kinds[x as usize].as_ref())
                 .or_default()
                 .push(x);
         }
         for &y in ur.iter().filter(|&&y| self.right_free(y)) {
             right_kinds
-                .entry(r.nodes[y as usize].kind.as_str())
+                .entry(r.kinds[y as usize].as_ref())
                 .or_default()
                 .push(y);
         }
@@ -611,7 +620,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 }
                 let b = rights[at - 1];
                 if partner < b + r.size[b as usize]
-                    && l.nodes[a as usize].kind == r.nodes[b as usize].kind
+                    && l.kinds[a as usize] == r.kinds[b as usize]
                     && (!same_local || l.local[a as usize] == r.local[b as usize])
                 {
                     hits.push(at - 1);
@@ -770,7 +779,7 @@ impl<'a, 'g> Aligner<'a, 'g> {
                 let mut up = r.span_parent[partner as usize];
                 while up != NONE && self.right_free(up) && walked[up as usize] != a {
                     walked[up as usize] = a;
-                    if r.nodes[up as usize].kind == l.nodes[a as usize].kind {
+                    if r.kinds[up as usize] == l.kinds[a as usize] {
                         candidates.push(up);
                     }
                     up = r.span_parent[up as usize];

@@ -11,3 +11,7 @@ doctest = false
 
 [dependencies]
 riff-catalog-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

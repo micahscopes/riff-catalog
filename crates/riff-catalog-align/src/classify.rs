@@ -40,9 +40,10 @@ pub fn classify(
     let n = l.len();
     let partner = |x: usize| a.left[x].map(|(partner, _)| partner.0);
 
+    let (left_nodes, right_nodes) = (l.node_refs(), r.node_refs());
     let own: Vec<BTreeSet<Dimension>> = (0..n)
         .map(|x| match partner(x) {
-            Some(y) => own_dimensions(l.nodes[x], r.nodes[y as usize], compared),
+            Some(y) => own_dimensions(left_nodes[x], right_nodes[y as usize], compared),
             None => BTreeSet::new(),
         })
         .collect();
@@ -164,7 +165,7 @@ fn links_differ(l: &Prepared, r: &Prepared, a: &Alignment, x: u32, y: u32) -> bo
     let rgs: Vec<&[Child]> = r.groups(y).collect();
     let (mut i, mut j) = (0, 0);
     while i < lgs.len() && j < rgs.len() {
-        match lgs[i][0].label.cmp(rgs[j][0].label) {
+        match lgs[i][0].label.cmp(&rgs[j][0].label) {
             Ordering::Less | Ordering::Greater => return true,
             Ordering::Equal => {
                 let (gl, gr) = (lgs[i], rgs[j]);
@@ -211,12 +212,12 @@ fn links_differ(l: &Prepared, r: &Prepared, a: &Alignment, x: u32, y: u32) -> bo
     let mut mapped: Vec<(&str, u32)> = Vec::with_capacity(ld.len());
     for dep in ld {
         match a.left[dep.target as usize] {
-            Some((partner, _)) => mapped.push((dep.label, partner.0)),
+            Some((partner, _)) => mapped.push((&dep.label, partner.0)),
             None => return true,
         }
     }
     mapped.sort_unstable();
-    let mut native: Vec<(&str, u32)> = rd.iter().map(|dep| (dep.label, dep.target)).collect();
+    let mut native: Vec<(&str, u32)> = rd.iter().map(|dep| (&*dep.label, dep.target)).collect();
     native.sort_unstable();
     mapped != native
 }
@@ -237,19 +238,19 @@ fn moves(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<Option<Move>> {
         let rgs: Vec<&[Child]> = r.groups(q).collect();
         let (mut i, mut j) = (0, 0);
         while i < lgs.len() && j < rgs.len() {
-            match lgs[i][0].label.cmp(rgs[j][0].label) {
+            match lgs[i][0].label.cmp(&rgs[j][0].label) {
                 Ordering::Less => i += 1,
                 Ordering::Greater => j += 1,
                 Ordering::Equal => {
                     let (gl, gr) = (lgs[i], rgs[j]);
-                    let label = gl[0].label;
+                    let label = &gl[0].label;
                     let kept: Vec<u32> = gl
                         .iter()
                         .map(|child| child.id)
                         .filter(|&c| match a.left[c as usize] {
                             Some((m, _)) => r.parents[m.0 as usize]
                                 .iter()
-                                .any(|e| e.parent == q && e.label == label),
+                                .any(|e| e.parent == q && e.label == *label),
                             None => false,
                         })
                         .collect();
@@ -271,7 +272,7 @@ fn moves(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<Option<Move>> {
                             .filter(|&d| match a.right[d as usize] {
                                 Some(c) => l.parents[c.0 as usize]
                                     .iter()
-                                    .any(|e| e.parent == p && e.label == label),
+                                    .any(|e| e.parent == p && e.label == *label),
                                 None => false,
                             })
                             .collect();
@@ -316,14 +317,14 @@ fn edge_diffs(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<EdgeDiff> {
     let mut entries: Vec<(u32, u32, EdgeRole, &str, bool)> = Vec::new();
     for edge in &l.loose {
         if let (Some(_), Some(_)) = (a.left[edge.source as usize], a.left[edge.target as usize]) {
-            entries.push((edge.source, edge.target, edge.role, edge.label, false));
+            entries.push((edge.source, edge.target, edge.role, &edge.label, false));
         }
     }
     for edge in &r.loose {
         if let (Some(source), Some(target)) =
             (a.right[edge.source as usize], a.right[edge.target as usize])
         {
-            entries.push((source.0, target.0, edge.role, edge.label, true));
+            entries.push((source.0, target.0, edge.role, &edge.label, true));
         }
     }
     entries.sort_unstable();

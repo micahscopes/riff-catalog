@@ -1,11 +1,13 @@
 //! Hashing and structure of one side of a comparison.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use riff_catalog_core::{
     CatalogError, Digest, DigestRequest, Dimension, EdgeRole, Graph, HashPolicy, Keys, Node,
     NodeKey, joint_graph, node_digests,
 };
+use serde::Serialize;
 
 use crate::{AlignOptions, NodeId};
 
@@ -13,33 +15,44 @@ use crate::{AlignOptions, NodeId};
 pub(crate) const NONE: u32 = u32::MAX;
 
 /// One child link, by the child's id.
-pub(crate) struct Child<'g> {
-    pub label: &'g str,
+pub(crate) struct Child {
+    pub label: Arc<str>,
     pub ordinal: u32,
     pub id: u32,
 }
 
 /// One incoming child link.
-pub(crate) struct ParentEdge<'g> {
+pub(crate) struct ParentEdge {
     pub parent: u32,
-    pub label: &'g str,
+    pub label: Arc<str>,
 }
 
 /// One outgoing dependency edge.
-pub(crate) struct Dep<'g> {
-    pub label: &'g str,
+pub(crate) struct Dep {
+    pub label: Arc<str>,
     pub target: u32,
 }
 
 /// An edge that is neither a child link, a dependency nor provenance.
-pub(crate) struct Loose<'g> {
+pub(crate) struct Loose {
     pub source: u32,
     pub target: u32,
     pub role: EdgeRole,
-    pub label: &'g str,
+    pub label: Arc<str>,
 }
 
-/// One graph, hashed and indexed for matching.
+/// One child link of a node, as [`Prepared::children`] lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Link<'a> {
+    /// The group the child is in.
+    pub label: &'a str,
+    /// The child's position in its group; 0 for every child of an unordered group.
+    pub ordinal: u32,
+    pub id: NodeId,
+}
+
+/// One graph, hashed and indexed for matching. It owns what it reads, so it can
+/// outlive the caller's handle on the graph and be kept between versions.
 ///
 /// Nodes are numbered in a structural order, so a [`NodeId`] says nothing about
 /// the node's key: a preorder walk from the roots, roots by digest, children by
@@ -47,10 +60,13 @@ pub(crate) struct Loose<'g> {
 /// with equal digests, which content cannot tell apart, are ordered by key. A
 /// node's subtree in the walk is the id range from the node for `size` ids, so
 /// "lies below" is a range test.
-pub struct Prepared<'g> {
-    pub(crate) keys: Vec<&'g NodeKey>,
-    pub(crate) nodes: Vec<&'g Node>,
-    pub(crate) ids: HashMap<&'g NodeKey, u32>,
+pub struct Prepared {
+    pub(crate) graph: Arc<Graph>,
+    pub(crate) options: AlignOptions,
+    pub(crate) keys: Vec<NodeKey>,
+    /// The ids in key order, which is the order the graph lists its nodes in.
+    pub(crate) by_key: Vec<u32>,
+    pub(crate) kinds: Vec<Arc<str>>,
     /// The node's context-free digest over the matching facts, free keys.
     pub(crate) digest: Vec<Digest>,
     /// The digest of the node's own facts and kind alone, free keys: what it
@@ -59,8 +75,8 @@ pub struct Prepared<'g> {
     /// The node's colour in its component, free keys.
     pub(crate) colour: Vec<Digest>,
     /// Children by (label, ordinal, digest, id).
-    pub(crate) children: Vec<Vec<Child<'g>>>,
-    pub(crate) parents: Vec<Vec<ParentEdge<'g>>>,
+    pub(crate) children: Vec<Vec<Child>>,
+    pub(crate) parents: Vec<Vec<ParentEdge>>,
     /// The node that first reached this one in the walk.
     pub(crate) span_parent: Vec<u32>,
     /// Nodes in the node's subtree of the walk, itself included.
@@ -73,11 +89,11 @@ pub struct Prepared<'g> {
     pub(crate) comp_digest: Vec<Digest>,
     /// The components each component has an edge to, in index order.
     pub(crate) comp_out: Vec<Vec<u32>>,
-    pub(crate) deps: Vec<Vec<Dep<'g>>>,
-    pub(crate) loose: Vec<Loose<'g>>,
+    pub(crate) deps: Vec<Vec<Dep>>,
+    pub(crate) loose: Vec<Loose>,
 }
 
-impl<'g> Prepared<'g> {
+impl Prepared {
     /// The number of nodes.
     pub fn len(&self) -> usize {
         self.keys.len()
@@ -88,19 +104,38 @@ impl<'g> Prepared<'g> {
         self.keys.is_empty()
     }
 
+    /// The graph that was prepared.
+    pub fn graph(&self) -> &Arc<Graph> {
+        &self.graph
+    }
+
+    /// The options the graph was prepared with.
+    pub fn options(&self) -> &AlignOptions {
+        &self.options
+    }
+
     /// The key of a node.
-    pub fn key(&self, id: NodeId) -> &'g NodeKey {
-        self.keys[id.0 as usize]
+    pub fn key(&self, id: NodeId) -> &NodeKey {
+        &self.keys[id.0 as usize]
     }
 
     /// The node with a key, if the graph has it.
     pub fn id_of(&self, key: &NodeKey) -> Option<NodeId> {
-        self.ids.get(key).map(|&id| NodeId(id))
+        let at = self
+            .by_key
+            .binary_search_by(|&id| self.keys[id as usize].cmp(key))
+            .ok()?;
+        Some(NodeId(self.by_key[at]))
+    }
+
+    /// The node, with its kind and facts.
+    pub fn node(&self, id: NodeId) -> &Node {
+        &self.graph.nodes[&self.keys[id.0 as usize]]
     }
 
     /// The node's kind.
-    pub fn kind(&self, id: NodeId) -> &'g str {
-        self.nodes[id.0 as usize].kind.as_str()
+    pub fn kind(&self, id: NodeId) -> &str {
+        &self.kinds[id.0 as usize]
     }
 
     /// The node's digest over the matching facts, with free keys.
@@ -121,8 +156,34 @@ impl<'g> Prepared<'g> {
         }
     }
 
+    /// The nodes with no incoming child link, in id order.
+    pub fn roots(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.roots.iter().map(|&id| NodeId(id))
+    }
+
+    /// The child links of a node, by label, ordinal and then the child's digest:
+    /// an order that does not depend on any key.
+    pub fn children(&self, id: NodeId) -> impl Iterator<Item = Link<'_>> + '_ {
+        self.children[id.0 as usize].iter().map(|child| Link {
+            label: &child.label,
+            ordinal: child.ordinal,
+            id: NodeId(child.id),
+        })
+    }
+
+    /// The graph's nodes by id.
+    pub(crate) fn node_refs(&self) -> Vec<&Node> {
+        let mut refs: Vec<Option<&Node>> = vec![None; self.len()];
+        for (&id, node) in self.by_key.iter().zip(self.graph.nodes.values()) {
+            refs[id as usize] = Some(node);
+        }
+        refs.into_iter()
+            .map(|node| node.expect("every id has a node"))
+            .collect()
+    }
+
     /// The groups of a node's children, one slice per label.
-    pub(crate) fn groups(&self, id: u32) -> impl Iterator<Item = &[Child<'g>]> + '_ {
+    pub(crate) fn groups(&self, id: u32) -> impl Iterator<Item = &[Child]> + '_ {
         self.children[id as usize].chunk_by(|a, b| a.label == b.label)
     }
 
@@ -167,31 +228,47 @@ impl Walk {
 /// Whether two groups of children under one label are unordered: every ordinal
 /// is 0 and a side has two or more children. Anything else is a sequence, and
 /// a single child is a sequence of length one.
-pub(crate) fn is_set(a: &[Child<'_>], b: &[Child<'_>]) -> bool {
+pub(crate) fn is_set(a: &[Child], b: &[Child]) -> bool {
     a.iter().chain(b).all(|child| child.ordinal == 0) && (a.len() >= 2 || b.len() >= 2)
+}
+
+/// One shared copy of each distinct text, so that the many nodes and links that
+/// repeat a kind or a label hold one allocation between them.
+#[derive(Default)]
+struct Interner<'g>(HashMap<&'g str, Arc<str>>);
+
+impl<'g> Interner<'g> {
+    fn get(&mut self, text: &'g str) -> Arc<str> {
+        self.0
+            .entry(text)
+            .or_insert_with(|| Arc::from(text))
+            .clone()
+    }
 }
 
 /// Hash `graph` with free keys over the matching facts and index it.
 ///
+/// The result holds the graph and a copy of the options and borrows nothing.
 /// Fails when the matching facts do not include structure, which carries node
 /// kinds, and for every reason hashing can fail.
-pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<'g>, CatalogError> {
+pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, CatalogError> {
     if !options.matching.contains(&Dimension::Structure) {
         return Err(CatalogError::MissingDimension {
             dimension: Dimension::Structure.as_str(),
         });
     }
-    let joint = joint_graph(graph, &options.matching)?;
+    let joint = joint_graph(&graph, &options.matching)?;
     let policy = HashPolicy::new(options.level.as_str(), Keys::Free)?;
     let request = DigestRequest::new(graph.graph_key.clone(), policy, [Dimension::Structure])?;
     let hashes = node_digests(&request, &joint)?;
+    drop(joint);
 
     // Provisional ids in key order, which is the order the hashes list nodes in.
     // They only index the arrays below until the walk assigns the real ids.
     let n = graph.nodes.len();
-    let tkeys: Vec<&'g NodeKey> = graph.nodes.keys().collect();
-    let tnodes: Vec<&'g Node> = graph.nodes.values().collect();
-    let tid: HashMap<&'g NodeKey, u32> = tkeys
+    let tkeys: Vec<&NodeKey> = graph.nodes.keys().collect();
+    let tnodes: Vec<&Node> = graph.nodes.values().collect();
+    let tid: HashMap<&NodeKey, u32> = tkeys
         .iter()
         .enumerate()
         .map(|(i, key)| (*key, i as u32))
@@ -233,7 +310,7 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
     debug_assert!(hashes.nodes.keys().eq(tkeys.iter().copied()));
 
     // Child links, each parent's in (label, ordinal, digest, key order).
-    let mut tchildren: Vec<Vec<(&'g str, u32, u32)>> = vec![Vec::new(); n];
+    let mut tchildren: Vec<Vec<(&str, u32, u32)>> = vec![Vec::new(); n];
     let mut has_parent = vec![false; n];
     for edge in &graph.children {
         let (parent, child) = (tid[&edge.parent], tid[&edge.child]);
@@ -283,8 +360,12 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
     debug_assert_eq!(order.len(), n);
 
     // Everything below is indexed by the walk's ids.
-    let keys: Vec<&'g NodeKey> = order.iter().map(|&t| tkeys[t as usize]).collect();
-    let nodes: Vec<&'g Node> = order.iter().map(|&t| tnodes[t as usize]).collect();
+    let mut texts = Interner::default();
+    let keys: Vec<NodeKey> = order.iter().map(|&t| tkeys[t as usize].clone()).collect();
+    let kinds: Vec<Arc<str>> = order
+        .iter()
+        .map(|&t| texts.get(tnodes[t as usize].kind.as_str()))
+        .collect();
     let digest: Vec<Digest> = order.iter().map(|&t| tdigest[t as usize]).collect();
     let local: Vec<Digest> = order.iter().map(|&t| tlocal[t as usize]).collect();
     let colour: Vec<Digest> = order.iter().map(|&t| tcolour[t as usize]).collect();
@@ -296,10 +377,12 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
             parent => rank[parent as usize],
         })
         .collect();
-    let ids: HashMap<&'g NodeKey, u32> = keys
+    // Provisional ids are in key order, and `rank` maps them to ids.
+    let by_key: Vec<u32> = rank.clone();
+    let ids: HashMap<&NodeKey, u32> = tkeys
         .iter()
-        .enumerate()
-        .map(|(i, key)| (*key, i as u32))
+        .zip(&by_key)
+        .map(|(key, &id)| (*key, id))
         .collect();
 
     // A parent has a lower id than everything it first reached, so one pass from
@@ -311,13 +394,13 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
         }
     }
 
-    let mut children: Vec<Vec<Child<'g>>> = order
+    let mut children: Vec<Vec<Child>> = order
         .iter()
         .map(|&t| {
             tchildren[t as usize]
                 .iter()
                 .map(|&(label, ordinal, child)| Child {
-                    label,
+                    label: texts.get(label),
                     ordinal,
                     id: rank[child as usize],
                 })
@@ -326,18 +409,18 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
         .collect();
     for list in &mut children {
         list.sort_by(|a, b| {
-            (a.label, a.ordinal)
-                .cmp(&(b.label, b.ordinal))
+            (&a.label, a.ordinal)
+                .cmp(&(&b.label, b.ordinal))
                 .then_with(|| digest[a.id as usize].cmp(&digest[b.id as usize]))
                 .then_with(|| a.id.cmp(&b.id))
         });
     }
-    let mut parents: Vec<Vec<ParentEdge<'g>>> = (0..n).map(|_| Vec::new()).collect();
+    let mut parents: Vec<Vec<ParentEdge>> = (0..n).map(|_| Vec::new()).collect();
     for (parent, list) in children.iter().enumerate() {
         for child in list {
             parents[child.id as usize].push(ParentEdge {
                 parent: parent as u32,
-                label: child.label,
+                label: child.label.clone(),
             });
         }
     }
@@ -374,13 +457,13 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
         list.dedup();
     }
 
-    let mut deps: Vec<Vec<Dep<'g>>> = (0..n).map(|_| Vec::new()).collect();
+    let mut deps: Vec<Vec<Dep>> = (0..n).map(|_| Vec::new()).collect();
     let mut loose = Vec::new();
     for edge in &graph.edges {
         let (source, target) = (ids[&edge.source], ids[&edge.target]);
         if edge.role.is_recursive() {
             deps[source as usize].push(Dep {
-                label: edge.label.as_str(),
+                label: texts.get(edge.label.as_str()),
                 target,
             });
         } else if edge.role != EdgeRole::Origin {
@@ -388,18 +471,22 @@ pub fn prepare<'g>(graph: &'g Graph, options: &AlignOptions) -> Result<Prepared<
                 source,
                 target,
                 role: edge.role,
-                label: edge.label.as_str(),
+                label: texts.get(edge.label.as_str()),
             });
         }
     }
     for list in &mut deps {
-        list.sort_by(|a, b| (a.label, a.target).cmp(&(b.label, b.target)));
+        list.sort_by(|a, b| (&a.label, a.target).cmp(&(&b.label, b.target)));
     }
 
+    // The borrows of the graph end here, so that the graph can move into the result.
+    drop((texts, ids, tid, tkeys, tnodes));
     Ok(Prepared {
+        graph,
+        options: options.clone(),
         keys,
-        nodes,
-        ids,
+        by_key,
+        kinds,
         digest,
         local,
         colour,
