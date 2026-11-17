@@ -252,6 +252,36 @@ pub struct GraphHashes {
     /// graphs can agree in each dimension separately yet pair the facts
     /// differently. Not hashed.
     pub mixed_pairs: u32,
+    /// Whether the colouring of the bare shape (the refinement behind
+    /// [`shape`](Self::shape)) gives every node a colour of its own. When it
+    /// does, no two nodes can be exchanged by a symmetry of the skeleton, so
+    /// every whole-graph digest in [`graph`](Self::graph) and every facet
+    /// address of this graph is exact (see
+    /// [`facet_exact`](Self::facet_exact)), and `mixed_pairs` is 0. Under
+    /// [`Keys::Bound`](crate::policy::Keys::Bound) it is always true, since
+    /// node keys make every colour distinct.
+    ///
+    /// False says only that the skeleton may have two nodes that refinement
+    /// cannot tell apart, which includes the case of a true symmetry: two
+    /// identical roots, or identical members of an unordered group. It is
+    /// derived after the fold and never hashed; it is omitted from the
+    /// serialized form when false, and a record written without it reads as
+    /// false, which promises nothing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shape_discrete: bool,
+    /// The computed dimensions at which the final colouring of the
+    /// whole-graph refinement gives every node a colour of its own. At such a
+    /// dimension, two graphs with equal digests keep isomorphic graphs when
+    /// only that dimension's facts are kept (equal graphs under bound keys),
+    /// up to BLAKE3 collisions. A graph with a discrete shape is discrete at
+    /// every computed dimension. Derived after the fold and never hashed; an
+    /// empty set is omitted from the serialized form and promises nothing.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub graph_discrete: BTreeSet<Dimension>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// The bit for a pair of distinct dimensions in [`GraphHashes::mixed_pairs`];
@@ -279,6 +309,43 @@ pub fn mask_needs_joint(mixed_pairs: u32, dimensions: &BTreeSet<Dimension>) -> b
         .any(|(i, &a)| dims[i + 1..].iter().any(|&b| mixed_pairs & pair_bit(a, b) != 0))
 }
 
+/// Whether the address at a facet with these `dimensions` is exact, from the
+/// unhashed bits a graph carries: its `mixed_pairs` mask, whether its shape is
+/// discrete, the dimensions whose whole-graph colouring is discrete, and the
+/// [`dimensions_key`] of every joint digest whose colouring is discrete. The
+/// dimensions must be ones the graph computed. See [`GraphHashes::facet_exact`]
+/// for what the result means.
+///
+/// This is the one place the decision is made; [`GraphHashes::facet_exact`] and
+/// the stored digest rows of the tool both go through it.
+pub fn facet_is_exact(
+    mixed_pairs: u32,
+    shape_discrete: bool,
+    graph_discrete: &BTreeSet<Dimension>,
+    joint_discrete: &BTreeSet<String>,
+    dimensions: &BTreeSet<Dimension>,
+) -> bool {
+    if dimensions.is_empty() {
+        return false;
+    }
+    // Discrete shape: the skeleton has no symmetry, so an isomorphism of the
+    // skeletons is unique and the same for every dimension; it carries the
+    // facts of every dimension at once.
+    if shape_discrete {
+        return true;
+    }
+    // The address is the joint digest of the graph that keeps the facet's facts.
+    if mask_needs_joint(mixed_pairs, dimensions) {
+        return joint_discrete.contains(&dimensions_key(dimensions));
+    }
+    // The address combines the per-dimension digests. One dimension: exact
+    // when its colouring is discrete. Several: not claimed. A shape that is not
+    // discrete has a class of two nodes; a dimension that is discrete tells
+    // them apart, so two discrete dimensions of a facet would flag their pair
+    // and send the address to the joint pass above.
+    dimensions.len() == 1 && dimensions.iter().all(|dimension| graph_discrete.contains(dimension))
+}
+
 /// A stable text key for a set of dimensions: their names joined by `+`, in
 /// the fixed dimension order.
 pub fn dimensions_key(dimensions: &BTreeSet<Dimension>) -> String {
@@ -299,8 +366,9 @@ impl GraphHashes {
     ///
     /// This speaks of the per-node digests in [`GraphHashes::nodes`] and the
     /// component digests. It says nothing about the whole-graph digests in
-    /// [`GraphHashes::graph`], which refine colours once more over every edge.
-    /// Reporting only: never hashed.
+    /// [`GraphHashes::graph`], which refine colours once more over every edge;
+    /// [`GraphHashes::graph_discrete`] and [`GraphHashes::facet_exact`] speak of
+    /// those. Reporting only: never hashed.
     pub fn is_exact(&self, node: &NodeKey, dimension: Dimension) -> bool {
         node_is_exact(&self.nodes, &self.components, node, dimension)
     }
@@ -314,6 +382,55 @@ impl GraphHashes {
     /// Whether this graph's address at `facet` needs the joint pass.
     pub fn needs_joint(&self, facet: &Facet) -> bool {
         mask_needs_joint(self.mixed_pairs, &facet.dimensions)
+    }
+
+    /// Whether the address of this graph at `facet` is exact: true means that
+    /// every graph with an equal address (see [`facet_address`]) keeps the
+    /// same graph as this one when only the facet's facts are kept, up to
+    /// BLAKE3 collisions. "The same" is isomorphism under
+    /// [`Keys::Free`](crate::policy::Keys::Free) and equality under
+    /// [`Keys::Bound`](crate::policy::Keys::Bound). False means only that the
+    /// two graphs are colour-refinement equivalent, which is weaker than
+    /// isomorphic: a prism
+    /// and the complete bipartite graph on 3 + 3 nodes, or two identical nodes
+    /// with a flat edge each to itself against two identical nodes with flat
+    /// edges to each other, are examples.
+    ///
+    /// Under bound keys every colouring is discrete, so this is true for every
+    /// facet the graph computed. Under free keys it is true when
+    /// [`shape_discrete`](Self::shape_discrete) is, and for a facet of one
+    /// dimension when that dimension is in
+    /// [`graph_discrete`](Self::graph_discrete). It is false for a facet that
+    /// needs the joint pass, because the joint digest is computed from the
+    /// graph and is not known here; [`facet_exact_with_joint`](Self::facet_exact_with_joint)
+    /// takes the bits that [`joint_passes`] reports. It is also false for a
+    /// facet of another policy and for a facet with a dimension that was not
+    /// computed, which this graph says nothing about.
+    ///
+    /// Combining the digests of several dimensions is claimed exact only when
+    /// the shape is discrete. Where it is not, the facet needs the joint pass
+    /// as soon as two of its dimensions are discrete, since each of them
+    /// separates the nodes of every symmetry class and so their pair is
+    /// flagged in [`mixed_pairs`](Self::mixed_pairs).
+    ///
+    /// Derived after the fold and never hashed.
+    pub fn facet_exact(&self, facet: &Facet) -> bool {
+        self.facet_exact_with_joint(facet, &BTreeSet::new())
+    }
+
+    /// [`facet_exact`](Self::facet_exact) with the joint passes of this graph:
+    /// `joint_discrete` holds the [`dimensions_key`] of every joint digest
+    /// whose [`JointDigest::discrete`] is true.
+    pub fn facet_exact_with_joint(&self, facet: &Facet, joint_discrete: &BTreeSet<String>) -> bool {
+        facet.policy_id == self.policy_id
+            && facet.dimensions.iter().all(|dimension| self.graph.get(*dimension).is_some())
+            && facet_is_exact(
+                self.mixed_pairs,
+                self.shape_discrete,
+                &self.graph_discrete,
+                joint_discrete,
+                &facet.dimensions,
+            )
     }
 
     /// The combined address at a facet. Refuses a facet that needs the joint
@@ -521,6 +638,13 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
     }
     let (shape, shape_colours) = graph_digest::shape_digest(policy, graph, &view)?;
     let mixed_pairs = mixed_pairs(&shape_colours, &colours);
+    // Derived from the final colours; nothing here is hashed.
+    let shape_discrete = graph_digest::is_discrete(&shape_colours);
+    let graph_discrete = colours
+        .iter()
+        .filter(|(_, final_colours)| graph_digest::is_discrete(final_colours))
+        .map(|(dimension, _)| *dimension)
+        .collect();
 
     Ok(DigestResult {
         request: request.clone(),
@@ -532,6 +656,8 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
             graph: graph_digests,
             shape,
             mixed_pairs,
+            shape_discrete,
+            graph_discrete,
         },
     })
 }
@@ -583,6 +709,31 @@ pub fn joint_digests(
     graph: &Graph,
     hashes: &GraphHashes,
 ) -> Result<BTreeMap<String, Digest>, CatalogError> {
+    Ok(joint_passes(policy, graph, hashes)?
+        .into_iter()
+        .map(|(key, pass)| (key, pass.digest))
+        .collect())
+}
+
+/// A joint digest and whether its colouring is discrete: whether the graph
+/// that keeps the facet's facts has a colour of its own for every node. When it
+/// does, equal joint digests mean isomorphic graphs once only the facet's facts
+/// are kept (equal graphs under bound keys), up to BLAKE3 collisions. Not
+/// hashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JointDigest {
+    pub digest: Digest,
+    pub discrete: bool,
+}
+
+/// [`joint_digests`] with the exactness bit of each pass, keyed by
+/// [`dimensions_key`]. Feed the keys with a true bit to
+/// [`GraphHashes::facet_exact_with_joint`].
+pub fn joint_passes(
+    policy: &HashPolicy,
+    graph: &Graph,
+    hashes: &GraphHashes,
+) -> Result<BTreeMap<String, JointDigest>, CatalogError> {
     let mut out = BTreeMap::new();
     if hashes.mixed_pairs == 0 {
         return Ok(out);
@@ -596,7 +747,7 @@ pub fn joint_digests(
             .map(|(_, d)| *d)
             .collect();
         if dimensions.len() > 1 && mask_needs_joint(hashes.mixed_pairs, &dimensions) {
-            out.insert(dimensions_key(&dimensions), joint_digest(policy, graph, &dimensions)?);
+            out.insert(dimensions_key(&dimensions), joint_pass(policy, graph, &dimensions)?);
         }
     }
     Ok(out)
@@ -631,8 +782,20 @@ pub fn joint_digest(
     graph: &Graph,
     dimensions: &BTreeSet<Dimension>,
 ) -> Result<Digest, CatalogError> {
+    Ok(joint_pass(policy, graph, dimensions)?.digest)
+}
+
+/// [`joint_digest`] with whether the colouring of the joint graph is discrete.
+pub fn joint_pass(
+    policy: &HashPolicy,
+    graph: &Graph,
+    dimensions: &BTreeSet<Dimension>,
+) -> Result<JointDigest, CatalogError> {
     let joint = joint_graph(graph, dimensions)?;
     let request = DigestRequest::new(graph.graph_key.clone(), policy.clone(), [Dimension::Structure])?;
     let hashes = digest_graph(&request, &joint)?.hashes;
-    Ok(*hashes.graph.get(Dimension::Structure).expect("structure requested"))
+    Ok(JointDigest {
+        digest: *hashes.graph.get(Dimension::Structure).expect("structure requested"),
+        discrete: hashes.graph_discrete.contains(&Dimension::Structure),
+    })
 }

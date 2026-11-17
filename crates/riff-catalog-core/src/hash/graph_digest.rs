@@ -18,7 +18,11 @@
 //! with colours. Colour refinement cannot separate some regular graphs; equal
 //! digests on such pairs are the documented limit (invariant I5). This
 //! refinement runs over every edge and every node, not inside components, so the
-//! report on components (`ComponentHash::residual`) does not cover it.
+//! report on components (`ComponentHash::residual`) does not cover it. What
+//! covers it is `GraphHashes::graph_discrete` and `GraphHashes::shape_discrete`:
+//! when the final colouring gives every node a colour of its own, the colours
+//! name the nodes, the digest holds the colour of every node and every edge
+//! written with colours, and equal digests mean isomorphic graphs.
 //!
 //! Only the skeleton and d's facts enter, so editing a fact of another
 //! dimension never moves this digest (invariant I2). In free mode no key bytes
@@ -86,6 +90,12 @@ fn class_count(colours: &[Digest]) -> usize {
     sorted.sort_unstable();
     sorted.dedup();
     sorted.len()
+}
+
+/// Whether every node has a colour of its own. A graph with no node is
+/// discrete.
+pub(crate) fn is_discrete(colours: &[Digest]) -> bool {
+    class_count(colours) == colours.len()
 }
 
 /// Refine colours to a fixpoint over the skeleton edges, both directions,

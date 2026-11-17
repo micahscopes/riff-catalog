@@ -42,8 +42,8 @@ pub use index::{
 };
 pub use key::{EntityKey, GraphKey, NodeKey};
 pub use hash::{
-    check_acyclic, check_recipe, dimensions_key, facet_address, joint_digest, joint_digests,
-    joint_graph, mask_needs_joint, pair_bit,
+    JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_is_exact,
+    joint_digest, joint_digests, joint_graph, joint_pass, joint_passes, mask_needs_joint, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};
 pub use recipe::{

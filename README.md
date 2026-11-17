@@ -55,6 +55,14 @@ which are identical apart from variable names, and which have the same structure
   `residual_components()` lists the components. The report is conservative: a ring of identical nodes is listed
   although its digest is exact. It does not cover the addresses of whole graphs, which refine colours over shared
   nodes and flat edges as well. Nothing in it is hashed.
+- The hashing result reports separately where the address of a whole graph is exact. `shape_discrete` says that the
+  colouring of the bare shape gives every node a colour of its own: no two nodes can be exchanged by a symmetry, and
+  every address of the graph is then exact. `graph_discrete` lists the dimensions at which the final colouring of
+  that dimension does. `facet_exact(facet)` answers for one facet: true means equal addresses mean the same graph
+  after dropping everything outside the facet (isomorphic with free keys, equal with bound keys), and false means
+  only that colour refinement cannot tell the graphs apart. With bound keys every address is exact. A facet whose
+  address needs the joint pass is exact when the colouring of the joint graph is discrete (`joint_passes`). A stored
+  digest row keeps the bits as `exactness`, and a row stored without them claims nothing. Nothing in it is hashed.
 - Hash collisions are assumed not to happen (BLAKE3).
 
 ## Use it with your own data
