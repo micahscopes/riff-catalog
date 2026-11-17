@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::dimension::Dimension;
 use crate::encode;
 use crate::error::CatalogError;
+use crate::hash::exactness;
 use crate::hash::view::IndexedGraph;
 use crate::hash::wl::{self, InternalEdge};
 use crate::hash::{ComponentEdge, ComponentHash, DimensionDigests};
@@ -180,6 +181,46 @@ pub(crate) fn condensed_digests(
         node_final.push(digests);
     }
 
+    // The condensation DAG: the recursive edges whose ends lie in different
+    // components. Nothing here is hashed.
+    let mut cross: Vec<_> = view
+        .recursive
+        .iter()
+        .filter(|edge| comp_of[edge.src as usize] != comp_of[edge.dst as usize])
+        .collect();
+    cross.sort_by_key(|edge| {
+        (
+            comp_of[edge.src as usize],
+            comp_of[edge.dst as usize],
+            edge.src,
+            edge.dst,
+            edge.role,
+            edge.label,
+            edge.ordinal,
+        )
+    });
+    let component_edges: Vec<ComponentEdge> = cross
+        .into_iter()
+        .map(|edge| ComponentEdge {
+            role: edge.role,
+            label: edge.label.to_string(),
+            ordinal: edge.ordinal,
+            source: view.key(edge.src as usize).clone(),
+            target: view.key(edge.dst as usize).clone(),
+            from: comp_of[edge.src as usize] as u32,
+            to: comp_of[edge.dst as usize] as u32,
+        })
+        .collect();
+
+    // Where colour refinement may fail to name every member, and what reaches
+    // it. Derived from the final colours and the DAG above; nothing here is
+    // hashed, so no digest depends on it.
+    let residual: Vec<BTreeSet<Dimension>> = member_colors
+        .iter()
+        .map(exactness::residual_dimensions)
+        .collect();
+    let tainted = exactness::tainted_dimensions(&residual, &component_edges);
+
     let component_hashes = components
         .iter()
         .enumerate()
@@ -203,38 +244,9 @@ pub(crate) fn condensed_digests(
                 members: member_keys,
                 member_colors: colors,
                 digests: component_tree[ci].clone(),
+                residual: residual[ci].clone(),
+                tainted: tainted[ci].clone(),
             }
-        })
-        .collect();
-
-    // The condensation DAG: the recursive edges whose ends lie in different
-    // components. Nothing here is hashed.
-    let mut cross: Vec<_> = view
-        .recursive
-        .iter()
-        .filter(|edge| comp_of[edge.src as usize] != comp_of[edge.dst as usize])
-        .collect();
-    cross.sort_by_key(|edge| {
-        (
-            comp_of[edge.src as usize],
-            comp_of[edge.dst as usize],
-            edge.src,
-            edge.dst,
-            edge.role,
-            edge.label,
-            edge.ordinal,
-        )
-    });
-    let component_edges = cross
-        .into_iter()
-        .map(|edge| ComponentEdge {
-            role: edge.role,
-            label: edge.label.to_string(),
-            ordinal: edge.ordinal,
-            source: view.key(edge.src as usize).clone(),
-            target: view.key(edge.dst as usize).clone(),
-            from: comp_of[edge.src as usize] as u32,
-            to: comp_of[edge.dst as usize] as u32,
         })
         .collect();
 

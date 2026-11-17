@@ -2,6 +2,7 @@
 
 mod acyclic;
 mod condensed;
+mod exactness;
 mod graph_digest;
 mod local;
 mod scc;
@@ -127,6 +128,62 @@ pub struct ComponentHash {
     pub member_colors: BTreeMap<NodeKey, DimensionDigests>,
     /// The component.tree digests (component + everything it reaches).
     pub digests: DimensionDigests,
+    /// The computed dimensions at which two members of this component end
+    /// with the same final colour, so that colour refinement does not give
+    /// every member a colour of its own. Empty when the colours name the
+    /// members at every computed dimension. Reporting only: derived from
+    /// `member_colors` after the fact and never hashed.
+    ///
+    /// Colour refinement never separates components that are the same, but
+    /// can fail to separate components that differ. At a dimension where this
+    /// set has no entry, every member has its own colour and the colours name
+    /// the members, so two components with equal `digests` there are
+    /// isomorphic as graphs of members with their facts at that dimension
+    /// (assuming no BLAKE3 collision). At a dimension where it has an entry,
+    /// equal digests do not prove that.
+    ///
+    /// The report is conservative: a component with a symmetry that
+    /// refinement does handle exactly, such as a ring of identical nodes, is
+    /// listed too. A component of one member is never listed, and under
+    /// [`Keys::Bound`](crate::policy::Keys::Bound) none is, since node keys
+    /// make every colour distinct.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub residual: BTreeSet<Dimension>,
+    /// The computed dimensions at which this component is in `residual` or
+    /// reaches, through the edges between components, a component that is.
+    /// Empty when nothing this component reaches is affected at any computed
+    /// dimension. Reporting only: never hashed.
+    ///
+    /// At a dimension where this set has no entry, equal `digests` of two
+    /// components, or equal per-node digests of two nodes in them, mean the
+    /// same reached structure, as unfolded along child and dependency links
+    /// from each node. The digest does not tell a reached node that several
+    /// parents share from separate identical copies of it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tainted: BTreeSet<Dimension>,
+}
+
+impl ComponentHash {
+    /// Whether, at `dimension`, equal digests of this component's nodes are
+    /// guaranteed to mean equal reached structure: the dimension was computed
+    /// and the component is not in `tainted` for it.
+    pub fn is_exact(&self, dimension: Dimension) -> bool {
+        self.digests.get(dimension).is_some() && !self.tainted.contains(&dimension)
+    }
+}
+
+/// Whether the node's component is exact at the dimension; false for a node
+/// that is not in the graph and for a dimension that was not computed.
+fn node_is_exact(
+    nodes: &BTreeMap<NodeKey, NodeHashes>,
+    components: &[ComponentHash],
+    node: &NodeKey,
+    dimension: Dimension,
+) -> bool {
+    nodes
+        .get(node)
+        .and_then(|hashes| components.get(hashes.component_index as usize))
+        .is_some_and(|component| component.is_exact(dimension))
 }
 
 /// One edge of the condensation: a child link or a Dependency edge whose two
@@ -235,6 +292,25 @@ impl GraphHashes {
         self.components.get(node.component_index as usize)
     }
 
+    /// Whether equal digests of this node are guaranteed to mean equal reached
+    /// structure at `dimension`: the node's component is not in
+    /// [`ComponentHash::tainted`] for it. False for a node the graph does not
+    /// have and for a dimension that was not computed.
+    ///
+    /// This speaks of the per-node digests in [`GraphHashes::nodes`] and the
+    /// component digests. It says nothing about the whole-graph digests in
+    /// [`GraphHashes::graph`], which refine colours once more over every edge.
+    /// Reporting only: never hashed.
+    pub fn is_exact(&self, node: &NodeKey, dimension: Dimension) -> bool {
+        node_is_exact(&self.nodes, &self.components, node, dimension)
+    }
+
+    /// The components that are residual at some computed dimension, in
+    /// component order.
+    pub fn residual_components(&self) -> impl Iterator<Item = &ComponentHash> {
+        self.components.iter().filter(|component| !component.residual.is_empty())
+    }
+
     /// Whether this graph's address at `facet` needs the joint pass.
     pub fn needs_joint(&self, facet: &Facet) -> bool {
         mask_needs_joint(self.mixed_pairs, &facet.dimensions)
@@ -321,6 +397,24 @@ pub struct NodeDigests {
     pub components: Vec<ComponentHash>,
     /// The edges between components: with `components`, the condensation DAG.
     pub component_edges: Vec<ComponentEdge>,
+}
+
+impl NodeDigests {
+    /// The component that holds a node, if the graph has the node.
+    pub fn component_of(&self, key: &NodeKey) -> Option<&ComponentHash> {
+        let node = self.nodes.get(key)?;
+        self.components.get(node.component_index as usize)
+    }
+
+    /// As [`GraphHashes::is_exact`].
+    pub fn is_exact(&self, node: &NodeKey, dimension: Dimension) -> bool {
+        node_is_exact(&self.nodes, &self.components, node, dimension)
+    }
+
+    /// As [`GraphHashes::residual_components`].
+    pub fn residual_components(&self) -> impl Iterator<Item = &ComponentHash> {
+        self.components.iter().filter(|component| !component.residual.is_empty())
+    }
 }
 
 /// The per-node digests, and what the whole-graph pass reads on top of them.
