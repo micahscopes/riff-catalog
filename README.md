@@ -82,32 +82,49 @@ riffcat-core diff left right --unit calc-expr --nodes [--facet names-blind] [--n
 ```
 
 ```
-name    node                              change           dimensions  cycle
-------  --------------------------------  ---------------  ----------  -----
+name    node                              change           dimensions  cycle  partner  matched by
+------  --------------------------------  ---------------  ----------  -----  -------  ----------
 offset  entity:calc.node offset root      reached content  constants
 offset  entity:calc.node offset root/rhs  own facts        constants
 ```
 
-Units with the same name are paired, and so are nodes with the same key. Per-node digests are not stored, so they
-are recomputed from the stored graphs under bound keys, after checking that the recomputed whole-graph digests
-equal the stored ones. A node is listed as:
+Units with the same name are paired. Within a pair, nodes with the same key are paired first and the remaining nodes
+by content (`riff-catalog-align`), so a node that was renamed, or that moved or was inserted before, is still paired
+with its counterpart. The stored graphs are hashed again under bound keys, and the result is checked against the
+stored whole-graph digests. A node is listed as:
 
 - `own facts`: its own facts differ in a compared dimension;
-- `own links`: its outgoing child or dependency links differ (a child added, removed or moved);
-- `reached content`: neither of those, but something below it differs.
+- `own links`: its children or dependency targets, taken through the pairing, differ (a child added, removed,
+  replaced or put in another order);
+- `reached content`: neither of those, but something below it differs;
+- `reparented`: it is under another parent or group than its counterpart;
+- `reordered`: it has the same parent but is outside the longest run of siblings that kept their order. An index
+  that only shifted because of an insertion or removal is not a move;
+- `key differs`: its key is not its counterpart's and nothing else differs.
+
+For a node paired with a node of another key, `partner` gives the key in the second unit and `matched by` says why
+the two were paired (for example `identical subtree` or `container overlap`). Both columns are empty for nodes with
+equal keys. A node with no counterpart is listed as `node only in A` or `node only in B`.
 
 Limits:
 
-- A node listed for its own change may also have changed below it; the digests cannot say.
-- The `cycle` column gives the size of the cycle group a node is in. The digests cannot say which member of a group
-  changed.
-- Edges outside the recursive fold (call, reference, data, control) have no per-node digest. They are compared as
-  counts and listed as `edge only in A`, `edge only in B` or `edge count`.
-- Nodes are paired by key, so the comparison means something only when the recipe's keys do not depend on the world
-  a unit came from.
-- Hashing again takes about 40 to 80 microseconds per node (five dimensions, one thread, synthetic graphs): about
-  7 seconds for a graph of 100,000 nodes, and 14 to 28 times longer than reading the stored graph. Real graphs of
-  that size have not been timed. Units in the corpora tried so far have at most about 150 nodes.
+- A node listed for its own change may also have changed below it; the report cannot say.
+- The `cycle` column gives the size of the cycle group a node is in. A member's own facts are compared with its
+  counterpart's, so the member that changed is listed for `own facts` and the others for `reached content`. A cycle
+  group that changed cannot be paired by content as a whole, so members with other keys may be listed as only in A or
+  only in B.
+- Edges outside the recursive fold (call, reference, data, control) are compared as counts between paired nodes and
+  listed as `edge only in A`, `edge only in B` or `edge count`. Edges at a node with no counterpart belong to that
+  node's listing and are not listed again.
+- Equal keys pair first, so the comparison means something only when the recipe's keys do not depend on the world
+  a unit came from. Where a key is a position, an insertion shifts every later key, and nodes that are not
+  counterparts can be paired and listed as changed.
+- Pairing by content is a heuristic. A very long group of repeated siblings can exceed what it solves exactly, and the
+  tool says so below the table.
+- Each graph is copied and hashed twice, once under bound keys to check the stored digests and once to pair the
+  nodes. Hashing under bound keys takes about 40 to 80 microseconds per node (five dimensions, one thread, synthetic
+  graphs): about 7 seconds for a graph of 100,000 nodes, and 14 to 28 times longer than reading the stored graph. The
+  pairing was not timed through the tool. Units in the corpora tried so far have at most about 150 nodes.
 
 ### Following calls, references and data
 
@@ -124,8 +141,8 @@ In `examples/derive`, `main` calls `parse`, which calls `limit`, and the two ver
 `limit`. Compared as stored, only `limit` and the unit above it are listed. Compared after `derive`:
 
 ```
-name  node                       change           dimensions  cycle
-----  -------------------------  ---------------  ----------  -----
+name  node                       change           dimensions  cycle  partner  matched by
+----  -------------------------  ---------------  ----------  -----  -------  ----------
 app   entity:app.node app app    reached content  constants
 app   entity:app.node app limit  own facts        constants
 app   entity:app.node app main   reached content  constants

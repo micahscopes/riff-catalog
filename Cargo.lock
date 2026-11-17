@@ -329,6 +329,7 @@ dependencies = [
  "anyhow",
  "clap",
  "hex",
+ "riff-catalog-align",
  "riff-catalog-claims",
  "riff-catalog-core",
  "riff-catalog-view",

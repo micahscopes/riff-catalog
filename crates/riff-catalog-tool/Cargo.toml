@@ -12,6 +12,7 @@ path = "src/bin/riffcat-core.rs"
 
 [dependencies]
 riff-catalog-core.workspace = true
+riff-catalog-align.workspace = true
 riff-catalog-claims.workspace = true
 riff-catalog-view.workspace = true
 clap.workspace = true

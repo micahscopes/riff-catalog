@@ -101,8 +101,8 @@ pub enum CoreCommand {
         /// Restrict to one unit name (e.g. a function).
         #[arg(long)]
         name: Option<String>,
-        /// Say which nodes differ. Recomputes per-node digests from the stored
-        /// graphs under bound keys and pairs nodes by key.
+        /// Say which nodes differ, moved, were added or were removed. Pairs
+        /// nodes with equal keys first and the rest by content.
         #[arg(long)]
         nodes: bool,
         /// With `--nodes`: the dimensions to compare, such as `names-blind`

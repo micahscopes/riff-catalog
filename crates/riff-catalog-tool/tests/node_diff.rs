@@ -208,3 +208,70 @@ fn a_stored_digest_that_does_not_match_its_graph_is_refused() {
     let error = build(&corpus, "toy-fn", "left", "right", Some("g"), None, false).err().expect("refused");
     assert!(error.to_string().contains("differs from the stored one"), "{error}");
 }
+
+/// Like [`toy`], with the key of each op made by `local(index, op)`.
+fn toy_keyed(name: &str, ops: &[&str], local: impl Fn(usize, &str) -> String) -> Graph {
+    let key = |local: String| NodeKey::entity(EntityKey::new("toy.node", name, local).unwrap());
+    let mut graph = Graph::new(GraphKey::new(EntityKey::new("toy.fn", "program", name).unwrap(), "fn").unwrap());
+    let root = key("fn".into());
+    graph.add_node(root.clone(), "toy.fn").unwrap();
+    graph.add_field(&root, Dimension::Names, "name", name).unwrap();
+    for (index, op) in ops.iter().enumerate() {
+        let node = key(local(index, op));
+        graph.add_node(node.clone(), "toy.op").unwrap();
+        graph.add_field(&node, Dimension::Structure, "op", *op).unwrap();
+        graph.add_child(&root, "body", index as u32, &node).unwrap();
+    }
+    graph
+}
+
+fn unit_of(name: &str, graph: Graph) -> Unit {
+    Unit {
+        recipe: Name::new(RECIPE, "recipe").unwrap(),
+        population: Name::new("toy-fn", "population").unwrap(),
+        name: name.to_string(),
+        status: Status::Final,
+        graph,
+    }
+}
+
+#[test]
+fn a_moved_node_is_listed_as_reordered_and_its_parent_as_changed_in_links() {
+    let scratch = Scratch::new("moved");
+    let corpus = scratch.corpus();
+    // The ops are keyed by their text, so a swap keeps every key.
+    let by_text = |_: usize, op: &str| format!("op-{op}");
+    let left = unit_of("f", toy_keyed("f", &["add", "mul", "sub"], by_text));
+    let right = unit_of("f", toy_keyed("f", &["add", "sub", "mul"], by_text));
+    admit_units(&corpus, "left", "batch", &[left]).unwrap();
+    admit_units(&corpus, "right", "batch", &[right]).unwrap();
+
+    let outcome = build(&corpus, "toy-fn", "left", "right", None, None, false).unwrap();
+    let rows = rows(&outcome);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let root = rows.iter().find(|row| text(row, "node").ends_with("fn")).expect("the root is listed");
+    assert_eq!(text(root, "change"), "own links");
+    let moved = rows.iter().find(|row| text(row, "node") != text(root, "node")).unwrap();
+    assert_eq!((text(moved, "change"), text(moved, "dimensions")), ("reordered", ""));
+    assert_eq!((text(moved, "partner"), text(moved, "matched by")), ("", ""), "the keys are equal");
+}
+
+#[test]
+fn nodes_that_differ_only_in_key_are_paired_with_their_partner() {
+    let scratch = Scratch::new("rekeyed");
+    let corpus = scratch.corpus();
+    let left = unit_of("f", toy_keyed("f", &["add", "mul"], |index, _| format!("op{index}")));
+    let right = unit_of("f", toy_keyed("f", &["add", "mul"], |index, _| format!("x{index}")));
+    admit_units(&corpus, "left", "batch", &[left]).unwrap();
+    admit_units(&corpus, "right", "batch", &[right]).unwrap();
+
+    let outcome = build(&corpus, "toy-fn", "left", "right", None, None, false).unwrap();
+    let rows = rows(&outcome);
+    assert_eq!(rows.len(), 2, "one row per op, none for the root or for a deletion and an insertion: {rows:?}");
+    for (local, partner) in [("op0", "x0"), ("op1", "x1")] {
+        let row = rows.iter().find(|row| text(row, "node").ends_with(local)).expect("listed");
+        assert_eq!(text(row, "change"), "key differs");
+        assert!(text(row, "partner").ends_with(partner), "{row:?}");
+        assert_eq!(text(row, "matched by"), "inside identical subtree");
+    }
+}
