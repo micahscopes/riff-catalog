@@ -43,6 +43,14 @@
 //! and the set of unavailable nodes is the set that reaches a node with two
 //! parents or a cycle (`availability_matches_reachability`).
 //!
+//! The generator draws from three shapes: forests of uniformly drawn nodes and
+//! references (half of the graphs); a root with a few unordered leaves that
+//! refer to ordered siblings, which is where collisions live (a quarter); and
+//! unordered twins that have subtrees of their own, nested unordered groups,
+//! and references from inside the twins to other twins, to ancestors and to
+//! ordered targets (a quarter). Mutations of each graph supply the near
+//! misses.
+//!
 //! A run that passes the assertions proves little if the generator no longer
 //! produces the cases they are about. `Coverage` counts them from the specs
 //! and the digests (self-loops, repeated references, references to an
@@ -178,12 +186,16 @@ fn random_role(rng: &mut Rng) -> EdgeRole {
 /// ordinals are distinct (a sequence) or all 0 (a set, with repeated slots), and
 /// 0 to 6 references of two roles and two labels between uniformly drawn
 /// nodes, so that self-loops, references to ancestors and descendants,
-/// references across trees and parallel references all occur. A third of the
-/// graphs are of another shape, a few unordered twins with references to
-/// ordered siblings, which is where collisions live.
+/// references across trees and parallel references all occur. Half of the
+/// graphs are of two other shapes: a few unordered twins with references to
+/// ordered siblings (`twin_spec`), which is where collisions live, and twins
+/// with subtrees of their own, nested unordered groups, and references that
+/// run between and out of them (`nested_twin_spec`).
 fn random_spec(rng: &mut Rng) -> Spec {
-    if rng.chance(30) {
-        return twin_spec(rng);
+    match rng.below(100) {
+        0..=24 => return twin_spec(rng),
+        25..=49 => return nested_twin_spec(rng),
+        _ => {}
     }
     let n = 1 + rng.below(8);
     // The more alike the facts, the more twins.
@@ -263,6 +275,198 @@ fn twin_spec(rng: &mut Rng) -> Spec {
                 target
             };
             spec.refs.push((twin, EdgeRole::Data, label, target));
+        }
+    }
+    spec
+}
+
+/// A root, sometimes a middle node under it, and under that an unordered slot
+/// with two or three look-alike subtrees (twins). Each twin has one or two
+/// levels of subtree below its top, sometimes with an unordered group inside it
+/// (twins within a twin). Every twin gets the same references: to ordered
+/// targets beside the group, to the root and the middle node above it, to nodes
+/// inside the twin itself, and to nodes of the other twins. A third of the
+/// graphs then have one twin changed (a target, a kind, a name, a reference
+/// added or dropped), so that near-twins occur as well.
+fn nested_twin_spec(rng: &mut Rng) -> Spec {
+    /// A node of the shape of one twin. Node 0 is the top. Nodes of one class
+    /// have the same shape and the same references.
+    struct Part {
+        parent: usize,
+        label: &'static str,
+        ordinal: u32,
+        kind: &'static str,
+        name: &'static str,
+        class: usize,
+    }
+    enum Dest {
+        Target(usize),
+        Above(usize),
+        Own(usize),
+        Other(usize, usize),
+    }
+    let twins = 2 + rng.below(2);
+    // Nodes per twin, the top included: the whole graph stays small enough for
+    // the brute-force oracle.
+    let cap = if twins == 2 { 5 } else { 3 };
+    let mut tpl = vec![Part {
+        parent: 0,
+        label: "",
+        ordinal: 0,
+        kind: pick(rng, &KINDS),
+        name: pick(rng, &NAMES),
+        class: 0,
+    }];
+    let mut classes = 1;
+    let mut level: Vec<Vec<usize>> = vec![vec![0]];
+    for depth in 0..1 + rng.below(2) {
+        let mut next: Vec<Vec<usize>> = Vec::new();
+        for members in &level {
+            // Under every member of a class: nothing (not at the first level),
+            // one child, two identical children in one unordered slot, or two
+            // children in two ordered slots.
+            let mut choice = rng.below(4);
+            if depth == 0 && choice == 0 {
+                choice = 1 + rng.below(3);
+            }
+            let label = pick(rng, &LABELS);
+            let (kind, name) = (pick(rng, &KINDS), pick(rng, &NAMES));
+            let group: Vec<(u32, &'static str, &'static str, usize)> = match choice {
+                0 => Vec::new(),
+                1 => vec![(0, kind, name, classes)],
+                2 => vec![(0, kind, name, classes); 2],
+                _ => vec![
+                    (0, kind, name, classes),
+                    (1, pick(rng, &KINDS), pick(rng, &NAMES), classes + 1),
+                ],
+            };
+            if group.is_empty() || tpl.len() + members.len() * group.len() > cap {
+                continue;
+            }
+            classes += if choice == 3 { 2 } else { 1 };
+            let mut by_class: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            for &member in members {
+                for &(ordinal, kind, name, class) in &group {
+                    by_class.entry(class).or_default().push(tpl.len());
+                    tpl.push(Part {
+                        parent: member,
+                        label,
+                        ordinal,
+                        kind,
+                        name,
+                        class,
+                    });
+                }
+            }
+            next.extend(by_class.into_values());
+        }
+        level = next;
+    }
+
+    let size = tpl.len();
+    let mid = usize::from(rng.chance(50));
+    let targets = 1 + rng.below(2);
+    let first = 1 + mid;
+    let node = |copy: usize, i: usize| first + copy * size + i;
+    let n = first + twins * size + targets;
+    let host = mid; // the middle node, or the root
+    let mut spec = Spec {
+        kinds: vec!["a"; n],
+        names: vec!["x"; n],
+        children: Vec::new(),
+        refs: Vec::new(),
+        keys: (0..n).map(|i| format!("n{i}")).collect(),
+    };
+    for i in (0..first).chain(first + twins * size..n) {
+        spec.kinds[i] = pick(rng, &KINDS);
+        spec.names[i] = pick(rng, &NAMES);
+    }
+    if mid == 1 {
+        spec.children.push((0, "q", 0, 1));
+    }
+    for copy in 0..twins {
+        spec.children.push((host, "p", 0, node(copy, 0)));
+        for (i, part) in tpl.iter().enumerate() {
+            spec.kinds[node(copy, i)] = part.kind;
+            spec.names[node(copy, i)] = part.name;
+            if i > 0 {
+                spec.children.push((
+                    node(copy, part.parent),
+                    part.label,
+                    part.ordinal,
+                    node(copy, i),
+                ));
+            }
+        }
+    }
+    for j in 0..targets {
+        spec.children
+            .push((host, "q", j as u32, first + twins * size + j));
+    }
+
+    // The same references from every twin.
+    for _ in 0..1 + rng.below(3) {
+        let class = rng.below(classes);
+        let dest = match rng.below(20) {
+            0..=4 => Dest::Target(rng.below(targets)),
+            5..=8 => Dest::Above(rng.below(1 + mid)),
+            9..=12 => Dest::Own(rng.below(size)),
+            _ => Dest::Other(rng.below(size), 1 + rng.below(twins - 1)),
+        };
+        let role = match rng.below(20) {
+            0 => EdgeRole::Origin,
+            1..=6 => EdgeRole::Dependency,
+            _ => EdgeRole::Data,
+        };
+        let label = pick(rng, &REF_LABELS);
+        for copy in 0..twins {
+            for source in (0..size).filter(|&i| tpl[i].class == class) {
+                let target = match dest {
+                    Dest::Target(j) => first + twins * size + j,
+                    Dest::Above(a) => a * mid,
+                    Dest::Own(i) => node(copy, i),
+                    Dest::Other(i, delta) => node((copy + delta) % twins, i),
+                };
+                spec.refs.push((node(copy, source), role, label, target));
+            }
+        }
+    }
+
+    if rng.chance(35) {
+        let copy = rng.below(twins);
+        let inside = |x: usize| (node(copy, 0)..node(copy, size)).contains(&x);
+        match rng.below(5) {
+            0 => {
+                let mine: Vec<usize> = (0..spec.refs.len())
+                    .filter(|&r| inside(spec.refs[r].0))
+                    .collect();
+                if !mine.is_empty() {
+                    let r = mine[rng.below(mine.len())];
+                    spec.refs[r].3 = rng.below(n);
+                }
+            }
+            1 => {
+                let x = node(copy, rng.below(size));
+                spec.kinds[x] = if spec.kinds[x] == "a" { "b" } else { "a" };
+            }
+            2 => spec.refs.push((
+                node(copy, rng.below(size)),
+                EdgeRole::Data,
+                pick(rng, &REF_LABELS),
+                rng.below(n),
+            )),
+            3 => {
+                let mine: Vec<usize> = (0..spec.refs.len())
+                    .filter(|&r| inside(spec.refs[r].0))
+                    .collect();
+                if !mine.is_empty() {
+                    spec.refs.remove(mine[rng.below(mine.len())]);
+                }
+            }
+            _ => {
+                let x = node(copy, rng.below(size));
+                spec.names[x] = if spec.names[x] == "x" { "y" } else { "x" };
+            }
         }
     }
     spec
@@ -851,19 +1055,23 @@ struct Coverage {
 /// what the generator reaches. A run that reaches a case less often than this
 /// has a generator that has drifted.
 const COVERAGE_FLOORS: &[(&str, usize)] = &[
-    ("references", 15_000),
+    ("references", 19_000),
     ("self_loops", 3_000),
-    ("parallel_edges", 600),
-    ("to_ancestor", 1_500),
+    ("parallel_edges", 500),
+    ("to_ancestor", 3_000),
     ("to_descendant", 1_500),
-    ("to_other_subtree", 8_000),
-    ("across_trees", 1_200),
-    ("classes_of_two", 8_000),
-    ("twins", 9_000),
-    ("live_twins", 8_000),
-    ("twin_to_ancestor", 9),
-    ("between_twins", 450),
-    ("blurred_two_below_resolver", 35),
+    ("to_other_subtree", 10_000),
+    ("across_trees", 900),
+    ("classes_of_two", 13_000),
+    ("twins", 16_000),
+    ("live_twins", 14_000),
+    ("live_twins_with_subtree", 4_800),
+    ("live_twins_with_nested_twins", 1_500),
+    ("twin_to_ancestor", 3_300),
+    ("between_twins", 4_000),
+    ("blurred_two_below_twin", 700),
+    ("blurred_two_below_resolver", 3_800),
+    ("blurred_two_below_reader", 400),
 ];
 
 impl Coverage {
