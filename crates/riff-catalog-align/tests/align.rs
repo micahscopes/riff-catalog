@@ -600,6 +600,79 @@ fn a_partly_changed_block_is_recovered_by_overlap() {
     assert!(run.diff("root").links);
 }
 
+/// Test 6 with the inserted statement a block like the changed one: it has no
+/// matched content, so overlap leaves it out, and the changed block pairs with
+/// its partner, not with the first block of its kind.
+#[test]
+fn an_inserted_block_of_the_same_kind_does_not_take_the_changed_blocks_place() {
+    let sub1 = block("S1", &["p", "q"]);
+    let sub2 = block("S2", &["r", "s"]);
+    let changed = |op: &str| blk("B", vec![sub1.clone(), sub2.clone(), leaf_op("c", op)]);
+    let left = program(Spelling::Counter, &[leaf("a"), changed("old")]);
+    let right = program(
+        Spelling::Counter,
+        &[leaf("a"), block("X", &["u", "v", "w"]), changed("new")],
+    );
+    let run = run(&left, &right, KeyUse::Ignore);
+    assert_eq!(
+        run.d.summary,
+        Summary {
+            only_right: 4,
+            only_right_blocks: 1,
+            own: 1,
+            links: 1,
+            below: 1,
+            ..summary()
+        }
+    );
+    assert!(run.only_right("X"));
+    run.expect_pair("B", "B", MatchedBy::ContainerOverlap);
+    run.expect_pair("c", "c", MatchedBy::Sequence);
+}
+
+/// A gap that holds one container on the left and two of its kind on the right,
+/// none of which overlaps it enough: it is ambiguous which one the left
+/// container became, so none is paired. Reported as a deletion and two
+/// insertions, not as a change of the first of them.
+#[test]
+fn a_gap_with_unequal_counts_of_a_kind_is_not_paired_by_kind() {
+    let sub = block("S1", &["p", "q"]);
+    let ops = |prefix: &str| -> Vec<Tree> {
+        (1..=5)
+            .map(|i| leaf(&format!("{prefix}{i}")))
+            .collect::<Vec<_>>()
+    };
+    let with = |kids: Vec<Tree>| {
+        let mut all = vec![sub.clone()];
+        all.extend(kids);
+        blk("B", all)
+    };
+    let left = program(Spelling::Counter, &[leaf("a"), with(ops("u"))]);
+    let right = program(
+        Spelling::Counter,
+        &[leaf("a"), block("X", &["x1", "x2", "x3"]), with(ops("v"))],
+    );
+    let run = run(&left, &right, KeyUse::Ignore);
+    assert!(run.only_left("B"));
+    assert!(run.only_right("X") && run.only_right("B"));
+    // The shared block is paired by content and is the only pair that changed
+    // parent.
+    run.expect_pair("S1", "S1", MatchedBy::IdenticalSubtree);
+    assert_eq!(run.diff("S1").moved, Some(Move::Reparented));
+    assert_eq!(
+        run.d.summary,
+        Summary {
+            only_left: 6,
+            only_left_blocks: 1,
+            only_right: 10,
+            only_right_blocks: 2,
+            moved: 1,
+            links: 1,
+            ..summary()
+        }
+    );
+}
+
 /// Test 6 with the block's own `name` fact changed as well: overlap in a gap
 /// needs equal own facts, so the block is paired by kind, in place, instead.
 #[test]

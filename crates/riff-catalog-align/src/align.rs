@@ -432,7 +432,9 @@ impl<'a, 'g> Aligner<'a, 'g> {
 
     /// The unpaired nodes between two anchors of a sequence: pair containers by
     /// overlap when their own facts are equal, then what remains by kind in
-    /// order.
+    /// order, for the kinds that the gap holds in equal numbers on both sides.
+    /// Any other node stays unpaired: with unequal numbers it is not known which
+    /// one became which, and a guess would report a change that did not happen.
     fn gap(&mut self, mut ul: Vec<u32>, mut ur: Vec<u32>) {
         if ul.is_empty() || ur.is_empty() {
             return;
@@ -441,6 +443,28 @@ impl<'a, 'g> Aligner<'a, 'g> {
         self.overlap_pairs(&ul, &ur, true);
         ul.retain(|&x| self.left_free(x));
         ur.retain(|&y| self.right_free(y));
+        // Per kind: how many nodes the gap holds on the left and on the right.
+        let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for &x in &ul {
+            counts
+                .entry(l.nodes[x as usize].kind.as_str())
+                .or_default()
+                .0 += 1;
+        }
+        for &y in &ur {
+            counts
+                .entry(r.nodes[y as usize].kind.as_str())
+                .or_default()
+                .1 += 1;
+        }
+        ul.retain(|&x| {
+            let (on_left, on_right) = counts[l.nodes[x as usize].kind.as_str()];
+            on_left == on_right
+        });
+        ur.retain(|&y| {
+            let (on_left, on_right) = counts[r.nodes[y as usize].kind.as_str()];
+            on_left == on_right
+        });
         let lk: Vec<&str> = ul
             .iter()
             .map(|&x| l.nodes[x as usize].kind.as_str())
