@@ -555,6 +555,60 @@ fn groups_in_one_sequence_pair_by_kind_not_by_overlap() {
     assert_eq!(run.d.summary.only_left + run.d.summary.only_right, 0);
 }
 
+/// Like [`two_groups`], but both groups are members of one unordered group.
+fn two_groups_in_a_set(spelling: Spelling, under_first: bool) -> Built {
+    let mut b = Builder::new(spelling);
+    let root = b.root();
+    let k1 = b.node("k1", "t.grp", &[(Dimension::Names, "name", "k1")]);
+    let k2 = b.node("k2", "t.grp", &[(Dimension::Names, "name", "k2")]);
+    let a = b.tree(&block("A", &["p", "q", "r"]));
+    b.set(&root, "items", &[k1.clone(), k2.clone()]);
+    b.child(if under_first { &k1 } else { &k2 }, "body", 0, &a);
+    b.finish()
+}
+
+/// Test 4 in an unordered group: the groups differ in their own facts, so overlap
+/// does not pair a group with the other one, and each pairs with the group that
+/// has the same own facts. Overlap alone paired them across, which read as two
+/// renamed groups and a block that stayed.
+#[test]
+fn groups_in_one_set_pair_by_own_facts_not_by_overlap() {
+    for (left_spelling, right_spelling) in spelling_pairs() {
+        let left = two_groups_in_a_set(left_spelling, true);
+        let right = two_groups_in_a_set(right_spelling, false);
+        let run = run(&left, &right, KeyUse::Ignore);
+        let context = format!("{left_spelling:?} against {right_spelling:?}");
+        assert_eq!(
+            run.d.summary,
+            Summary {
+                moved: 1,
+                links: 2,
+                below: 1,
+                ..summary()
+            },
+            "{context}"
+        );
+        run.expect_pair("A", "A", MatchedBy::IdenticalSubtree);
+        run.expect_pair("k1", "k1", MatchedBy::OnlyOfKind);
+        run.expect_pair("k2", "k2", MatchedBy::OnlyOfKind);
+        assert_eq!(run.diff("A").moved, Some(Move::Reparented), "{context}");
+        assert!(run.diff("k1").links && run.diff("k2").links, "{context}");
+        assert!(
+            run.diff("k1").own.is_empty() && run.diff("k2").own.is_empty(),
+            "{context}"
+        );
+        assert!(
+            run.diff("root").below && !run.diff("root").links,
+            "{context}"
+        );
+        assert_eq!(
+            run.d.summary.only_left + run.d.summary.only_right,
+            0,
+            "{context}"
+        );
+    }
+}
+
 // 5. One operation changes inside a block.
 #[test]
 fn a_changed_leaf_pairs_by_sequence_and_ripples_up() {

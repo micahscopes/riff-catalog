@@ -101,7 +101,8 @@ pub enum MatchedBy {
     Sequence,
     /// Containers whose matched contents largely coincide.
     ContainerOverlap,
-    /// The only unpaired node of its kind on each side of an unordered group.
+    /// The only unpaired node of its kind on each side of an unordered group, or
+    /// the only container with the same kind and facts.
     OnlyOfKind,
     /// Members of identical cycles with equal colours.
     CycleColour,

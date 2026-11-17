@@ -28,8 +28,8 @@ const MAX_SCORED_PAIRS: usize = 4096;
 /// 2. The roots, then inside each pair of paired nodes, their children by label:
 ///    sequences by longest common subsequence, then equal siblings the
 ///    subsequence left out, then, inside the gaps, by overlap between containers
-///    with equal own facts and by kind; unordered groups by digest, overlap and
-///    kind.
+///    with equal own facts and by kind; unordered groups by digest, by overlap
+///    between containers with equal own facts, by own facts and by kind.
 /// 3. Identical subtrees that repeat, by where they sit.
 /// 4. Containers from the bottom up, by how much of their matched content lies
 ///    in the same container on the other side.
@@ -556,32 +556,51 @@ impl Aligner<'_> {
         (ul, ur)
     }
 
-    /// An unordered group: equal digests pair in id order, then containers by
-    /// overlap, then the only node of a kind on each side.
+    /// An unordered group: equal digests pair in id order, then containers with
+    /// equal own facts by overlap, then the only container with its own facts on
+    /// each side, then the only node of its kind.
+    ///
+    /// A container whose contents changed keeps its own facts, which is what
+    /// the third step reads. A node without children has nothing that changed
+    /// but its dependencies, so its own facts do not say which node it is.
     fn set_group(&mut self, ul: &[u32], ur: &[u32]) {
         let (l, r) = (self.l, self.r);
         let (ul, ur) = self.pair_equal(ul, ur);
         if ul.is_empty() || ur.is_empty() {
             return;
         }
-        self.overlap_pairs(&ul, &ur, false);
+        self.overlap_pairs(&ul, &ur, true);
+        self.pair_only(
+            &ul,
+            &ur,
+            |p, x| p.local[x as usize],
+            |x, y| l.has_children(x) || r.has_children(y),
+        );
+        self.pair_only(&ul, &ur, |p, x| p.kinds[x as usize].clone(), |_, _| true);
+    }
 
-        let mut left_kinds: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
-        let mut right_kinds: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    /// Pair the free nodes of two groups that are the only ones with their `key`
+    /// on each side and for which `accept` holds. With several on a side,
+    /// nothing says which is which.
+    fn pair_only<K: Ord>(
+        &mut self,
+        ul: &[u32],
+        ur: &[u32],
+        key: impl Fn(&Prepared, u32) -> K,
+        accept: impl Fn(u32, u32) -> bool,
+    ) {
+        let (l, r) = (self.l, self.r);
+        let mut lefts: BTreeMap<K, Vec<u32>> = BTreeMap::new();
+        let mut rights: BTreeMap<K, Vec<u32>> = BTreeMap::new();
         for &x in ul.iter().filter(|&&x| self.left_free(x)) {
-            left_kinds
-                .entry(l.kinds[x as usize].as_ref())
-                .or_default()
-                .push(x);
+            lefts.entry(key(l, x)).or_default().push(x);
         }
         for &y in ur.iter().filter(|&&y| self.right_free(y)) {
-            right_kinds
-                .entry(r.kinds[y as usize].as_ref())
-                .or_default()
-                .push(y);
+            rights.entry(key(r, y)).or_default().push(y);
         }
-        for (kind, xs) in &left_kinds {
-            if let (&[x], Some(&[y])) = (&xs[..], right_kinds.get(kind).map(|ys| &ys[..]))
+        for (k, xs) in &lefts {
+            if let (&[x], Some(&[y])) = (&xs[..], rights.get(k).map(|ys| &ys[..]))
+                && accept(x, y)
                 && self.left_free(x)
                 && self.right_free(y)
             {
