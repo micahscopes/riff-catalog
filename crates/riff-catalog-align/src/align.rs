@@ -33,7 +33,7 @@ const MAX_SCORED_PAIRS: usize = 4096;
 /// 3. Identical subtrees that repeat, by where they sit.
 /// 4. Containers from the bottom up, by how much of their matched content lies
 ///    in the same container on the other side.
-/// 5. Cycles no earlier stage paired, member by member through colour refinement.
+/// 5. Cycles no earlier stage paired, member by member through equal per-node digests.
 pub fn align(l: &Prepared, r: &Prepared) -> Result<Alignment, AlignError> {
     if l.options != r.options {
         return Err(AlignError::OptionsDiffer {
@@ -828,7 +828,7 @@ impl Aligner<'_> {
     }
 
     /// Stage 5: cycles that nothing paired. Components with equal digests pair
-    /// in id order, and their members by colour.
+    /// in id order, and their members by per-node digest.
     fn cycles(&mut self) {
         let (l, r) = (self.l, self.r);
         let mut ls: Vec<(Digest, u32, usize)> = Vec::new();
@@ -865,17 +865,17 @@ impl Aligner<'_> {
         }
     }
 
-    /// Pair the members of two cycle components by colour, equal colours in id
-    /// order.
+    /// Pair the members of two cycle components by per-node digest, equal
+    /// digests in id order.
     fn pair_members(&mut self, left_members: &[u32], right_members: &[u32]) {
         let (l, r) = (self.l, self.r);
         let mut ls: Vec<(Digest, u32)> = left_members
             .iter()
-            .map(|&m| (l.colour[m as usize], m))
+            .map(|&m| (l.digest[m as usize], m))
             .collect();
         let mut rs: Vec<(Digest, u32)> = right_members
             .iter()
-            .map(|&m| (r.colour[m as usize], m))
+            .map(|&m| (r.digest[m as usize], m))
             .collect();
         ls.sort_unstable();
         rs.sort_unstable();

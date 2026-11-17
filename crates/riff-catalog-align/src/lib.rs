@@ -104,7 +104,8 @@ pub enum MatchedBy {
     /// The only unpaired node of its kind on each side of an unordered group, or
     /// the only container with the same kind and facts.
     OnlyOfKind,
-    /// Members of identical cycles with equal colours.
+    /// Members of two cycles whose component digests are equal, paired by equal
+    /// per-node digest.
     CycleColour,
 }
 
