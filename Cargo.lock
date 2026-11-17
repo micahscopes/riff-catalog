@@ -276,6 +276,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "riff-catalog-align"
+version = "0.1.0"
+dependencies = [
+ "riff-catalog-core",
+]
+
+[[package]]
 name = "riff-catalog-claims"
 version = "0.1.0"
 dependencies = [

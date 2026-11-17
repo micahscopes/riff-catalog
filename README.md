@@ -170,6 +170,7 @@ commands above to your own tool with `#[command(flatten)]`.
 | `riff-catalog-exact` | exact comparison of small graphs |
 | `riff-catalog-claims` | equivalence claims and property attestations |
 | `riff-catalog-view` | saved graph transforms |
+| `riff-catalog-align` | pairing the nodes of two graphs by content, and what differs between the pairs |
 | `riff-catalog-tool` | storage, the commands, the `riffcat-core` program |
 
 ## Checked twice

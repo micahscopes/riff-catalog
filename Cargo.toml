@@ -15,6 +15,7 @@ riff-catalog-exact = { path = "crates/riff-catalog-exact" }
 riff-catalog-claims = { path = "crates/riff-catalog-claims" }
 riff-catalog-view = { path = "crates/riff-catalog-view" }
 riff-catalog-tool = { path = "crates/riff-catalog-tool" }
+riff-catalog-align = { path = "crates/riff-catalog-align" }
 
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }
