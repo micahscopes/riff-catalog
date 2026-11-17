@@ -43,7 +43,7 @@ pub use index::{
 pub use key::{EntityKey, GraphKey, NodeKey};
 pub use hash::{
     check_acyclic, check_recipe, dimensions_key, facet_address, joint_digest, joint_digests,
-    mask_needs_joint, pair_bit,
+    joint_graph, mask_needs_joint, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};
 pub use recipe::{

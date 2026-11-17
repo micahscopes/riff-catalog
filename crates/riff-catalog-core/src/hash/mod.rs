@@ -443,15 +443,11 @@ pub fn joint_digests(
     Ok(out)
 }
 
-/// The joint pass: hash the graph with all of `dimensions`' facts as one
-/// dimension. Every kept fact moves into one bin under a name prefixed by its
-/// dimension; kinds are kept only when structure is among the dimensions.
-/// The skeleton is unchanged.
-pub fn joint_digest(
-    policy: &HashPolicy,
-    graph: &Graph,
-    dimensions: &BTreeSet<Dimension>,
-) -> Result<Digest, CatalogError> {
+/// The graph the joint pass hashes: every fact of `dimensions` moved into the
+/// structure dimension under a name prefixed by its dimension, so that one
+/// digest covers them all. Kinds are kept only when structure is among the
+/// dimensions. The skeleton is unchanged.
+pub fn joint_graph(graph: &Graph, dimensions: &BTreeSet<Dimension>) -> Result<Graph, CatalogError> {
     let mut joint = Graph::new(graph.graph_key.clone());
     for node in graph.nodes.values() {
         let kind = if dimensions.contains(&Dimension::Structure) { node.kind.as_str() } else { "_" };
@@ -467,6 +463,16 @@ pub fn joint_digest(
     }
     joint.children = graph.children.clone();
     joint.edges = graph.edges.clone();
+    Ok(joint)
+}
+
+/// The joint pass: hash [`joint_graph`] in the structure dimension.
+pub fn joint_digest(
+    policy: &HashPolicy,
+    graph: &Graph,
+    dimensions: &BTreeSet<Dimension>,
+) -> Result<Digest, CatalogError> {
+    let joint = joint_graph(graph, dimensions)?;
     let request = DigestRequest::new(graph.graph_key.clone(), policy.clone(), [Dimension::Structure])?;
     let hashes = digest_graph(&request, &joint)?.hashes;
     Ok(*hashes.graph.get(Dimension::Structure).expect("structure requested"))
