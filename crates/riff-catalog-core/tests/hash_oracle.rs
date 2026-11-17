@@ -11,7 +11,20 @@
 //!
 //! - equal meaning must give equal addresses;
 //! - equal addresses must mean equal meaning, except for pairs that colour
-//!   refinement itself cannot tell apart (the documented 1-WL limit).
+//!   refinement itself cannot tell apart (the documented 1-WL limit). Such a
+//!   pair is not exempt: the library must report it. Both graphs must carry a
+//!   tainted component (`ComponentHash::tainted`) at one of the facet's
+//!   dimensions, so that it has said the address may collide. The report
+//!   names components of child and Dependency links; the refinement of the
+//!   whole graph over a node shared by two parents or over flat edges can
+//!   also collide, outside any component. A collision of that kind is counted
+//!   separately and allowed only when the graph's skeleton has a cycle once
+//!   directions are ignored, because colour refinement identifies forests.
+//!
+//! The random corpus below contains no pair that colour refinement cannot
+//! separate; `a_collision_inside_a_component_is_reported` supplies one, and
+//! `a_larger_corpus_contains_collisions` (run explicitly) finds some at random.
+//! `collisions_outside_the_components_are_not_reported` pins the limit.
 
 use std::collections::BTreeMap;
 
@@ -225,22 +238,92 @@ fn wl_distinguishes(a: &exact::Graph, b: &exact::Graph) -> bool {
     left != right
 }
 
-fn address(g: &Graph, facet: &[Dimension]) -> Digest {
+/// The hashes of one graph under the oracle's policy, for all test dimensions.
+fn hashes_of(g: &Graph) -> GraphHashes {
+    let policy = HashPolicy::new("oracle/1", Keys::Free).unwrap();
+    let request = DigestRequest::new(g.graph_key.clone(), policy, DIMS).unwrap();
+    digest_graph(&request, g).unwrap().hashes
+}
+
+fn address(g: &Graph, hashes: &GraphHashes, facet: &[Dimension]) -> Digest {
     let policy = HashPolicy::new("oracle/1", Keys::Free).unwrap();
     let facet_ref = Facet::new(policy.policy_id(), facet.iter().copied()).unwrap();
-    let request = DigestRequest::new(g.graph_key.clone(), policy.clone(), DIMS).unwrap();
-    let hashes = digest_graph(&request, g).unwrap().hashes;
-    facet_address(&policy, g, &hashes, &facet_ref).unwrap().address_digest()
+    facet_address(&policy, g, hashes, &facet_ref).unwrap().address_digest()
+}
+
+/// Whether the library reports a tainted component at some dimension of the
+/// facet. "Some" and not "every": the address of a facet that needs no joint
+/// pass is combined from the per-dimension digests, and it collides as soon as
+/// one of them does. A joint address collides only where every dimension of
+/// the facet is affected, which is the stronger case.
+fn flagged(hashes: &GraphHashes, facet: &[Dimension]) -> bool {
+    hashes
+        .components
+        .iter()
+        .any(|component| facet.iter().any(|dimension| component.tainted.contains(dimension)))
+}
+
+/// Whether the graph, with the direction of every link ignored, has a cycle:
+/// a node shared by two parents, an edge joining nodes that are already
+/// connected, a self-loop or a repeated edge. Colour refinement identifies
+/// every forest, so a collision needs such a cycle.
+fn has_undirected_cycle(spec: &Spec) -> bool {
+    fn find(parent: &mut [usize], mut node: usize) -> usize {
+        while parent[node] != node {
+            parent[node] = parent[parent[node]];
+            node = parent[node];
+        }
+        node
+    }
+    let mut parent: Vec<usize> = (0..spec.kinds.len()).collect();
+    let links = spec
+        .children
+        .iter()
+        .map(|&(p, _, _, c)| (p, c))
+        .chain(spec.edges.iter().map(|&(s, _, _, t)| (s, t)));
+    for (a, b) in links {
+        let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+        if ra == rb {
+            return true;
+        }
+        parent[ra] = rb;
+    }
+    false
 }
 
 #[derive(Default)]
 struct Tally {
+    /// Graph pairs, and (pair, facet) checks.
+    graph_pairs: usize,
     pairs: usize,
     skipped: usize,
     /// Equal meaning, different addresses: the hash sees something it should forget.
     split: Vec<String>,
     /// Different meaning, equal addresses, and refinement can tell them apart.
     false_agreement: Vec<String>,
+    /// Different meaning, equal addresses, and refinement cannot tell them
+    /// apart: the documented limit, formerly exempt from the check.
+    exempt: usize,
+    /// Of the colliding checks (the two kinds above): both graphs have a
+    /// tainted component at one of the facet's dimensions, so the library has
+    /// said the address may collide.
+    covered: usize,
+    /// Of the colliding checks: a graph has no tainted component, but the
+    /// skeleton of a graph has a cycle when directions are ignored (a node
+    /// shared by two parents, a flat edge closing a loop). The report names
+    /// components of child and Dependency links; the refinement of the whole
+    /// graph over shared nodes and flat edges is outside it.
+    outside: usize,
+    /// Of the colliding checks: a graph has no tainted component and its
+    /// skeleton is a forest. Colour refinement identifies forests, so this
+    /// would be a defect of the report or of the hash.
+    unflagged: Vec<String>,
+    /// Graphs generated, and graphs with a tainted component at some dimension.
+    graphs: usize,
+    flagged_graphs: usize,
+    /// Nodes in those graphs, and nodes not exact at some dimension.
+    nodes: usize,
+    flagged_nodes: usize,
 }
 
 fn facets(sizes: &[usize]) -> Vec<Vec<Dimension>> {
@@ -255,40 +338,72 @@ fn facets(sizes: &[usize]) -> Vec<Vec<Dimension>> {
     out
 }
 
+/// Compare the addresses of two graphs at each facet with their meaning, and
+/// count what the library reports about them.
+fn compare(tally: &mut Tally, a: &Spec, b: &Spec, sizes: &[usize]) {
+    let (ga, gb) = (catalog_graph(a), catalog_graph(b));
+    let (ha, hb) = (hashes_of(&ga), hashes_of(&gb));
+    tally.graph_pairs += 1;
+    for (graph, hashes) in [(&ga, &ha), (&gb, &hb)] {
+        tally.graphs += 1;
+        tally.nodes += graph.nodes.len();
+        let nodes_flagged = graph
+            .nodes
+            .keys()
+            .filter(|key| DIMS.iter().any(|dimension| !hashes.is_exact(key, *dimension)))
+            .count();
+        tally.flagged_nodes += nodes_flagged;
+        tally.flagged_graphs += usize::from(nodes_flagged > 0);
+    }
+    for facet in facets(sizes) {
+        tally.pairs += 1;
+        let (ka, kb) = (kept(a, &facet), kept(b, &facet));
+        let Some(same) = exact_equal(&ka, &kb) else {
+            tally.skipped += 1;
+            continue;
+        };
+        let equal_address = address(&ga, &ha, &facet) == address(&gb, &hb, &facet);
+        let case = || format!("facet {facet:?}\n  A {a:?}\n  B {b:?}");
+        if same && !equal_address {
+            tally.split.push(case());
+        }
+        if !same && equal_address {
+            if wl_distinguishes(&ka, &kb) {
+                tally.false_agreement.push(case());
+            } else {
+                tally.exempt += 1;
+            }
+            if flagged(&ha, &facet) && flagged(&hb, &facet) {
+                tally.covered += 1;
+            } else if has_undirected_cycle(a) || has_undirected_cycle(b) {
+                tally.outside += 1;
+            } else {
+                tally.unflagged.push(case());
+            }
+        }
+    }
+}
+
 fn run(seed: u64, pairs: usize, sizes: &[usize]) -> Tally {
     let mut rng = Rng(seed);
     let mut tally = Tally::default();
     for _ in 0..pairs {
         let a = random_spec(&mut rng);
         let b = mutate(&mut rng, &a);
-        let (ga, gb) = (catalog_graph(&a), catalog_graph(&b));
-        for facet in facets(sizes) {
-            tally.pairs += 1;
-            let (ka, kb) = (kept(&a, &facet), kept(&b, &facet));
-            let Some(same) = exact_equal(&ka, &kb) else {
-                tally.skipped += 1;
-                continue;
-            };
-            let equal_address = address(&ga, &facet) == address(&gb, &facet);
-            let case = || format!("facet {facet:?}\n  A {a:?}\n  B {b:?}");
-            if same && !equal_address {
-                tally.split.push(case());
-            }
-            if !same && equal_address && wl_distinguishes(&ka, &kb) {
-                tally.false_agreement.push(case());
-            }
-        }
+        compare(&mut tally, &a, &b, sizes);
     }
     tally
 }
 
 fn report(tally: &Tally) -> String {
     let mut out = format!(
-        "{} (pair, facet) checks, {} skipped; {} splits of equal meaning; {} false agreements\n",
+        "{} (pair, facet) checks, {} skipped; {} splits of equal meaning; {} false agreements; \
+         {} collisions on graphs with no tainted component whose skeleton is a forest\n",
         tally.pairs,
         tally.skipped,
         tally.split.len(),
-        tally.false_agreement.len()
+        tally.false_agreement.len(),
+        tally.unflagged.len()
     );
     for case in tally.split.iter().take(3) {
         out.push_str(&format!("split: {case}\n"));
@@ -296,14 +411,47 @@ fn report(tally: &Tally) -> String {
     for case in tally.false_agreement.iter().take(3) {
         out.push_str(&format!("false agreement: {case}\n"));
     }
+    for case in tally.unflagged.iter().take(3) {
+        out.push_str(&format!("unflagged collision: {case}\n"));
+    }
     out
+}
+
+/// What the corpus shows about collisions and about false alarms, printed so
+/// that the frequency of both is visible (`cargo test -- --nocapture`).
+fn print_summary(name: &str, tally: &Tally) {
+    println!(
+        "{name}: {} graph pairs, {} (pair, facet) checks; {} colliding checks that refinement \
+         cannot separate (formerly exempt), of which {} on graphs with a tainted component, {} \
+         outside the report (shared nodes, flat edges), {} unexplained; {} of {} graphs and {} of {} nodes \
+         reported not exact",
+        tally.graph_pairs,
+        tally.pairs,
+        tally.exempt,
+        tally.covered,
+        tally.outside,
+        tally.unflagged.len(),
+        tally.flagged_graphs,
+        tally.graphs,
+        tally.flagged_nodes,
+        tally.nodes
+    );
+}
+
+fn assert_clean(tally: &Tally) {
+    assert!(
+        tally.split.is_empty() && tally.false_agreement.is_empty() && tally.unflagged.is_empty(),
+        "{}",
+        report(tally)
+    );
 }
 
 /// One dimension: `digest_d` means `keep_d` (law L2).
 #[test]
 fn dimension_digests_mean_the_projection() {
     let tally = run(0x5eed_0001, 3000, &[1]);
-    assert!(tally.split.is_empty() && tally.false_agreement.is_empty(), "{}", report(&tally));
+    print_summary("one dimension", &tally);
+    assert_clean(&tally);
 }
 
 /// Several dimensions: the facet means `keep_F`. Combining per-dimension
@@ -312,5 +460,101 @@ fn dimension_digests_mean_the_projection() {
 #[test]
 fn facet_addresses_mean_the_projection() {
     let tally = run(0x5eed_0002, 3000, &[2, 3]);
-    assert!(tally.split.is_empty() && tally.false_agreement.is_empty(), "{}", report(&tally));
+    print_summary("several dimensions", &tally);
+    assert_clean(&tally);
+}
+
+/// A graph of `n` nodes that agree in every fact, with no edges.
+fn plain(n: usize) -> Spec {
+    Spec {
+        kinds: vec!["a"; n],
+        names: vec!["x"; n],
+        types: vec!["t0"; n],
+        children: Vec::new(),
+        edges: Vec::new(),
+        keys: (0..n).map(|i| format!("n{i}")).collect(),
+    }
+}
+
+/// An undirected graph as edges in both directions, with the given role.
+fn symmetric(n: usize, pairs: &[(usize, usize)], role: EdgeRole) -> Spec {
+    let mut spec = plain(n);
+    for &(a, b) in pairs {
+        spec.edges.push((a, role, "e", b));
+        spec.edges.push((b, role, "e", a));
+    }
+    spec
+}
+
+/// The pair `riff_catalog_exact` uses for refinement's limit: a prism and the
+/// complete bipartite graph on 3 + 3 vertices. Both are 3-regular on 6
+/// vertices, so colour refinement gives every vertex the same colour in both.
+const PRISM: [(usize, usize); 9] = [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)];
+const BIPARTITE: [(usize, usize); 9] = [(0, 3), (0, 4), (0, 5), (1, 3), (1, 4), (1, 5), (2, 3), (2, 4), (2, 5)];
+
+/// The corpus above contains no pair that colour refinement cannot separate,
+/// so this pair supplies the case the assertion is for: addresses equal at
+/// every facet, meaning different, and both graphs reported as tainted.
+#[test]
+fn a_collision_inside_a_component_is_reported() {
+    let a = symmetric(6, &PRISM, EdgeRole::Dependency);
+    let b = symmetric(6, &BIPARTITE, EdgeRole::Dependency);
+    let mut tally = Tally::default();
+    compare(&mut tally, &a, &b, &[1, 2, 3]);
+    print_summary("prism and bipartite graph in one component", &tally);
+    assert_eq!(tally.pairs, 7, "one check per facet");
+    assert_eq!(tally.exempt, 7, "the addresses must collide at every facet");
+    assert_clean(&tally);
+}
+
+/// The limit of the report, documented. The report names components of the
+/// child and Dependency links. The addresses of whole graphs also refine
+/// colours over every other edge and over incoming edges, and can collide
+/// there without any residual component:
+///
+/// - two nodes each with a data edge to itself, against two nodes with data
+///   edges to each other (no cycle of child or Dependency links at all);
+/// - two parents each with two children, the children's ordinals matching in
+///   one graph and crossing in the other (acyclic, every component one node).
+///
+/// In both pairs the addresses are equal at every facet, the meaning differs
+/// and no graph has a tainted component. Delete this test when the report
+/// covers whole-graph refinement.
+#[test]
+fn collisions_outside_the_components_are_not_reported() {
+    let mut self_loops = plain(2);
+    self_loops.edges = vec![(0, EdgeRole::Data, "e", 0), (1, EdgeRole::Data, "e", 1)];
+    let mut two_cycle = plain(2);
+    two_cycle.edges = vec![(0, EdgeRole::Data, "e", 1), (1, EdgeRole::Data, "e", 0)];
+
+    let mut apart = plain(4);
+    apart.children = vec![(0, "c", 0, 2), (0, "c", 1, 2), (1, "c", 0, 3), (1, "c", 1, 3)];
+    let mut crossed = plain(4);
+    crossed.children = vec![(0, "c", 0, 2), (0, "c", 1, 3), (1, "c", 0, 3), (1, "c", 1, 2)];
+
+    for (name, a, b) in [("flat edges", &self_loops, &two_cycle), ("child links", &apart, &crossed)] {
+        let mut tally = Tally::default();
+        compare(&mut tally, a, b, &[1, 2, 3]);
+        assert_eq!(tally.exempt, 7, "{name}: the addresses collide at every facet");
+        assert_eq!(tally.covered, 0, "{name}: no graph has a tainted component");
+        assert_eq!(tally.outside + tally.unflagged.len(), 7, "{name}");
+        assert_eq!(tally.flagged_nodes, 0, "{name}");
+        assert!(tally.split.is_empty() && tally.false_agreement.is_empty(), "{name}");
+    }
+}
+
+/// The random corpus above is too small to contain a collision. This one is
+/// 33 times larger, takes about a minute with `--release`, and is run
+/// explicitly: `cargo test --release --test hash_oracle -- --ignored --nocapture`.
+/// Every collision it finds must be covered by the report or lie on a graph
+/// whose skeleton has a cycle, which the report does not cover.
+#[test]
+#[ignore = "about a minute in release mode; run explicitly"]
+fn a_larger_corpus_contains_collisions() {
+    for (name, seed, sizes) in [("one dimension", 0x5eed_0101, &[1][..]), ("several dimensions", 0x5eed_0102, &[2, 3][..])] {
+        let tally = run(seed, 100_000, sizes);
+        print_summary(name, &tally);
+        assert!(tally.exempt > 0, "{name}: the corpus should contain a collision");
+        assert_clean(&tally);
+    }
 }
