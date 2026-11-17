@@ -7,6 +7,7 @@ use riff_catalog_core::{
     Dimension, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl, Status, Unit, write_units,
 };
 use riff_catalog_tool::corpus::{Corpus, Record};
+use riff_catalog_tool::facet::facet_exact_of;
 use riff_catalog_tool::{admit_files, admit_units, emit_unit};
 
 const RECIPE: &str = "toy/1";
@@ -220,4 +221,63 @@ fn a_provisional_unit_keeps_its_status() {
     assert!(rows.iter().all(|row| row.status == Status::Provisional));
     let stored = corpus.load_non_graph_records().unwrap();
     assert!(stored.iter().any(|record| matches!(record, Record::Declaration { .. })));
+}
+
+/// A function whose body is two operations at one ordinal, `add` and `add`:
+/// an unordered pair that no fact tells apart.
+fn twins(name: &str) -> Graph {
+    let mut graph = toy(name, &["add", "add"]);
+    let root = graph.children[0].parent.clone();
+    graph.children.clear();
+    for child in graph.nodes.keys().filter(|key| **key != root).cloned().collect::<Vec<_>>() {
+        graph.add_child(&root, "body", 0, &child).unwrap();
+    }
+    graph
+}
+
+/// The digest rows keep where their addresses are exact. A body in order has
+/// a discrete shape, so its address is exact under both policies. An unordered
+/// pair of equal operations has not, and the row of the free-key policy says
+/// so; under bound keys every address is exact.
+#[test]
+fn digest_rows_keep_where_their_addresses_are_exact() {
+    let scratch = Scratch::new("exactness");
+    // One corpus per declaration: a recipe cannot declare one body both as a
+    // sequence and as an unordered group.
+    let ordered = scratch.corpus("ordered");
+    admit_units(&ordered, "w", "batch", &[unit("f", &["add", "mul"])]).unwrap();
+    let mut unordered = Corpus::open(&scratch.0.join("unordered")).unwrap();
+    unordered.declare(RecipeDecl::infer(RECIPE, [twins("t")].iter()).unwrap()).unwrap();
+    admit_units(&unordered, "w", "batch", &[Unit { graph: twins("t"), ..unit("t", &[]) }]).unwrap();
+
+    let all: BTreeSet<Dimension> = Dimension::ALL.into_iter().collect();
+    for corpus in [&ordered, &unordered] {
+        let rows = corpus.digest_rows_filtered(None, None).unwrap();
+        assert_eq!(rows.len(), 2, "one row per policy");
+        for row in &rows {
+            let symmetric = row.name == "t" && row.mode == "shape";
+            assert_eq!(row.exactness.shape_discrete, !symmetric, "{} {}", row.name, row.mode);
+            assert_eq!(facet_exact_of(row, &all).unwrap(), !symmetric, "{} {}", row.name, row.mode);
+        }
+
+        // The stored line omits the bits where nothing is claimed, and a line
+        // written before they existed reads as claiming nothing.
+        let stored: Vec<serde_json::Value> = corpus
+            .load_non_graph_records()
+            .unwrap()
+            .iter()
+            .filter(|record| matches!(record, Record::Digest { .. }))
+            .map(|record| serde_json::to_value(record).unwrap())
+            .collect();
+        assert_eq!(stored.len(), 2);
+        for mut line in stored {
+            let symmetric = line["name"] == "t" && line["mode"] == "shape";
+            assert_eq!(line.as_object().unwrap().contains_key("exactness"), !symmetric, "{line}");
+            line.as_object_mut().unwrap().remove("exactness");
+            let Record::Digest { exactness, .. } = serde_json::from_value(line).unwrap() else {
+                panic!("a digest record")
+            };
+            assert!(exactness.is_empty());
+        }
+    }
 }

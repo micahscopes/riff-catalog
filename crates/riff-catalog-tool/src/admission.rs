@@ -9,7 +9,7 @@ use riff_catalog_core::{
     read_units,
 };
 
-use crate::corpus::{Corpus, Record, file_safe};
+use crate::corpus::{Corpus, Exactness, Record, file_safe};
 use crate::declarations::Declarations;
 
 /// An id for one batch of an application's records: the owner it files them
@@ -88,7 +88,10 @@ pub fn admit_unit(
             mode.to_string(),
             riff_catalog_core::facet_address(&policy, graph, &result.hashes, &facet)?.address_digest(),
         );
-        let joint = riff_catalog_core::joint_digests(&policy, graph, &result.hashes)?;
+        let (joint, exactness) = Exactness::split(
+            &result.hashes,
+            riff_catalog_core::joint_passes(&policy, graph, &result.hashes)?,
+        );
         records.push(Record::Digest {
             artifact_id: artifact.to_string(),
             owner: owner.to_string(),
@@ -102,6 +105,7 @@ pub fn admit_unit(
             shape: result.hashes.shape,
             mixed_pairs: result.hashes.mixed_pairs,
             joint,
+            exactness,
             node_count: graph.nodes.len(),
         });
     }

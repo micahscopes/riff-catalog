@@ -2,13 +2,16 @@
 //! declaration, plus claims/attestations files. Every line is one
 //! self-contained record.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use riff_catalog_claims::{Attestation, Claim};
-use riff_catalog_core::{Digest, Dimension, Graph, GraphKey, PolicyId, RecipeDecl, Status};
+use riff_catalog_core::{
+    Digest, Dimension, Graph, GraphHashes, GraphKey, JointDigest, PolicyId, RecipeDecl, Status,
+    facet_is_exact,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::declarations::Declarations;
@@ -71,6 +74,11 @@ pub enum Record {
         /// Joint digests for the dimension sets `mixed_pairs` flags, keyed by
         /// the dimension names joined with `+`. Empty for nearly every unit.
         joint: BTreeMap<String, Digest>,
+        /// Where the stored addresses are exact (`GraphHashes::shape_discrete` and
+        /// its kin). Omitted when nothing is claimed, and a row written without it
+        /// claims nothing.
+        #[serde(default, skip_serializing_if = "Exactness::is_empty")]
+        exactness: Exactness,
         node_count: usize,
     },
     Observation {
@@ -102,6 +110,66 @@ pub enum Record {
     Declaration { declaration: RecipeDecl },
 }
 
+/// What a stored digest row says about where its addresses are exact, kept
+/// beside the digests and never hashed. A row written before these existed
+/// reads as claiming nothing, which is safe: no address is claimed exact
+/// without them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exactness {
+    /// `GraphHashes::shape_discrete`: the bare-shape colouring gives every node
+    /// a colour of its own, so every address of the unit is exact.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shape_discrete: bool,
+    /// `GraphHashes::graph_discrete`: the dimensions whose whole-graph
+    /// colouring gives every node a colour of its own.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub graph_discrete: BTreeSet<Dimension>,
+    /// The keys, as in the row's `joint` map, of the joint digests whose
+    /// colouring gives every node a colour of its own (`JointDigest::discrete`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub joint_discrete: BTreeSet<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl Exactness {
+    /// The bits of one hashing run and of its joint passes.
+    pub fn of(hashes: &GraphHashes, joint: &BTreeMap<String, JointDigest>) -> Self {
+        Self {
+            shape_discrete: hashes.shape_discrete,
+            graph_discrete: hashes.graph_discrete.clone(),
+            joint_discrete: joint
+                .iter()
+                .filter(|(_, pass)| pass.discrete)
+                .map(|(key, _)| key.clone())
+                .collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether the address at these dimensions is exact; see
+    /// `GraphHashes::facet_exact` for what that means. `mixed_pairs` is the
+    /// row's mask. The dimensions must be ones the row has.
+    pub fn facet_exact(&self, mixed_pairs: u32, dimensions: &BTreeSet<Dimension>) -> bool {
+        facet_is_exact(mixed_pairs, self.shape_discrete, &self.graph_discrete, &self.joint_discrete, dimensions)
+    }
+
+    /// The joint digests of a row, split from their bits: the map the row
+    /// keeps, and its [`Exactness`] beside the hashes'.
+    pub fn split(
+        hashes: &GraphHashes,
+        passes: BTreeMap<String, JointDigest>,
+    ) -> (BTreeMap<String, Digest>, Self) {
+        let exactness = Self::of(hashes, &passes);
+        (passes.into_iter().map(|(key, pass)| (key, pass.digest)).collect(), exactness)
+    }
+}
+
 /// A digest row as used by every query command.
 #[derive(Clone, Debug)]
 #[allow(dead_code)] // unit/level/mode are part of the row schema even where unread
@@ -117,6 +185,9 @@ pub struct DigestRow {
     pub digests: BTreeMap<Dimension, Digest>,
     pub mixed_pairs: u32,
     pub joint: BTreeMap<String, Digest>,
+    /// Where the stored addresses are exact; see [`Exactness`]. Empty for a row
+    /// written without it.
+    pub exactness: Exactness,
 }
 
 /// A persisted graph plus the corpus coordinates that identify it.
@@ -426,6 +497,7 @@ impl Corpus {
                     digests,
                     mixed_pairs,
                     joint,
+                    exactness,
                     ..
                 } if unit.is_none_or(|unit| row_unit == unit)
                     && mode.is_none_or(|mode| row_mode == mode) =>
@@ -442,6 +514,7 @@ impl Corpus {
                         digests,
                         mixed_pairs,
                         joint,
+                        exactness,
                     })
                 }
                 _ => None,

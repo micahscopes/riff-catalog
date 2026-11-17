@@ -97,3 +97,14 @@ pub fn facet_address_of(row: &DigestRow, dimensions: &BTreeSet<Dimension>) -> Re
         .collect::<Result<_>>()?;
     Ok(FacetAddress::new(facet, digests)?)
 }
+
+/// Whether the address of one row at a dimension subset is exact: equal
+/// addresses of rows at this facet then mean the same graph once only the
+/// facet's facts are kept (isomorphic under free keys, equal under bound keys),
+/// up to BLAKE3 collisions. False says only that the row does not claim it,
+/// which includes a row stored without the bits. See
+/// `riff_catalog_core::GraphHashes::facet_exact`.
+pub fn facet_exact_of(row: &DigestRow, dimensions: &BTreeSet<Dimension>) -> Result<bool> {
+    let facet = facet_for_row(row, dimensions)?;
+    Ok(row.exactness.facet_exact(row.mixed_pairs, &facet.dimensions))
+}

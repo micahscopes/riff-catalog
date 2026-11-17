@@ -9,7 +9,7 @@ use riff_catalog_view::ViewPlan;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use crate::corpus::{Corpus, Record};
+use crate::corpus::{Corpus, Exactness, Record};
 
 pub struct ViewArgs {
     pub spec: PathBuf,
@@ -83,7 +83,10 @@ pub fn run(corpus: &Corpus, args: &ViewArgs, json_output: bool) -> Result<()> {
             let facet = Facet::new(policy.policy_id(), plan.dimensions.clone())?;
             let address =
                 riff_catalog_core::facet_address(&policy, &graph, &result.hashes, &facet)?.address_digest();
-            let joint = riff_catalog_core::joint_digests(&policy, &graph, &result.hashes)?;
+            let (joint, exactness) = Exactness::split(
+                &result.hashes,
+                riff_catalog_core::joint_passes(&policy, &graph, &result.hashes)?,
+            );
             addresses.insert(mode, address);
             records.push(Record::Digest {
                 artifact_id: row.artifact_id.clone(),
@@ -97,6 +100,7 @@ pub fn run(corpus: &Corpus, args: &ViewArgs, json_output: bool) -> Result<()> {
                 shape: result.hashes.shape,
                 mixed_pairs: result.hashes.mixed_pairs,
                 joint,
+                exactness,
                 digests: result.hashes.graph.values,
                 node_count: graph.nodes.len(),
             });
