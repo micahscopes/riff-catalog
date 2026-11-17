@@ -41,9 +41,12 @@ pub(crate) fn condensed_digests(
 ) -> Result<Condensed, CatalogError> {
     let components = super::scc::strongly_connected_components(&view.recursive_succ);
     let mut comp_of = vec![usize::MAX; view.len()];
+    // The place of each node in the member list of its component.
+    let mut position = vec![0u32; view.len()];
     for (ci, members) in components.iter().enumerate() {
-        for &member in members {
+        for (place, &member) in members.iter().enumerate() {
             comp_of[member as usize] = ci;
+            position[member as usize] = place as u32;
         }
     }
 
@@ -83,6 +86,7 @@ pub(crate) fn condensed_digests(
         let mut per_dimension = BTreeMap::new();
         let mut component = DimensionDigests::default();
         let mut tree = DimensionDigests::default();
+        let incident = wl::Incident::new(members, &position, &internal[ci]);
 
         for dimension in dimensions {
             // wl.init: local digest + sorted outgoing cross-edge records.
@@ -116,7 +120,7 @@ pub(crate) fn condensed_digests(
                 init.insert(member, digest);
             }
 
-            let colors = wl::refine(policy, *dimension, members, &internal[ci], &init)?;
+            let colors = wl::refine(policy, *dimension, members, &internal[ci], &incident, &init)?;
             component.insert(
                 *dimension,
                 wl::component_digest(policy, *dimension, members, &internal[ci], &colors)?,

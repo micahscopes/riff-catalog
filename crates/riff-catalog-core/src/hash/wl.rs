@@ -32,8 +32,38 @@ pub(crate) struct InternalEdge<'g> {
     pub dst: u32,
 }
 
+/// The internal edges of one component at each of its members, as indices into
+/// the component's list of internal edges. The member at position `p` of the
+/// component's member list has the edges that leave it in `out[p]` and the
+/// edges that enter it in `into[p]`; an edge from a member to itself is in both
+/// lists, and a repeated edge has one index per repeat.
+pub(crate) struct Incident {
+    out: Vec<Vec<usize>>,
+    into: Vec<Vec<usize>>,
+}
+
+impl Incident {
+    /// `position[node]` is the place of `node` in the member list of its own
+    /// component. Every edge of `internal` joins two members of `members`.
+    pub(crate) fn new(members: &[u32], position: &[u32], internal: &[InternalEdge<'_>]) -> Self {
+        let mut out: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        let mut into: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        for (index, edge) in internal.iter().enumerate() {
+            let source = position[edge.src as usize] as usize;
+            let target = position[edge.dst as usize] as usize;
+            debug_assert_eq!(members[source], edge.src);
+            debug_assert_eq!(members[target], edge.dst);
+            out[source].push(index);
+            into[target].push(index);
+        }
+        Incident { out, into }
+    }
+}
+
 /// Refine colors to a fixpoint. `init` maps each member to its starting color
 /// (its per-dimension local digest). Returns the final color per member.
+/// `incident` lists, for each member, the edges of `internal` that touch it, so
+/// that a round builds each member's records from its own edges only.
 ///
 /// Stop condition: the signature includes the node's own previous color, so
 /// the partition can only split, never merge — when the class count is stable
@@ -44,6 +74,7 @@ pub(crate) fn refine(
     dimension: Dimension,
     members: &[u32],
     internal: &[InternalEdge<'_>],
+    incident: &Incident,
     init: &BTreeMap<u32, Digest>,
 ) -> Result<BTreeMap<u32, Digest>, CatalogError> {
     let mut color = init.clone();
@@ -51,17 +82,21 @@ pub(crate) fn refine(
 
     for _ in 0..members.len() {
         let mut next = BTreeMap::new();
-        for &member in members {
-            let mut out_records: Vec<Vec<u8>> = Vec::new();
-            let mut in_records: Vec<Vec<u8>> = Vec::new();
-            for edge in internal {
-                if edge.src == member {
-                    out_records.push(edge_record(dimension, edge, &color[&edge.dst]));
-                }
-                if edge.dst == member {
-                    in_records.push(edge_record(dimension, edge, &color[&edge.src]));
-                }
-            }
+        for (position, &member) in members.iter().enumerate() {
+            let out_records: Vec<Vec<u8>> = incident.out[position]
+                .iter()
+                .map(|&index| {
+                    let edge = &internal[index];
+                    edge_record(dimension, edge, &color[&edge.dst])
+                })
+                .collect();
+            let in_records: Vec<Vec<u8>> = incident.into[position]
+                .iter()
+                .map(|&index| {
+                    let edge = &internal[index];
+                    edge_record(dimension, edge, &color[&edge.src])
+                })
+                .collect();
             let digest = encode::digest_record(policy, dimension, "wl.signature", |bytes| {
                 encode::push_digest(bytes, &color[&member]);
                 encode::push_sorted_records(bytes, out_records);
