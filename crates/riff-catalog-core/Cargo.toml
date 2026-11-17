@@ -15,6 +15,12 @@ blake3.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
+[features]
+# Deliberate faults in the scoped fold, switched on one at a time by
+# tests/scoped_oracle.rs to check that the oracle catches them. Off by default;
+# no digest changes when it is on and no fault is selected.
+scoped-mutants = []
+
 [dev-dependencies]
 serde_json.workspace = true
 riff-catalog-exact.workspace = true

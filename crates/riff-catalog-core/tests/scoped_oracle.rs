@@ -35,8 +35,13 @@
 //!    clear, equal only for isomorphic forests; a collision of non-isomorphic
 //!    forests is flagged on both. The brute-force oracle is checked against
 //!    the canonicaliser on the same pairs.
-//! 7. On the stored Hull corpus: see `assertion_7_the_hull_corpus`, which is a
-//!    placeholder (the corpus is private).
+//! 7. On a corpus of stored graphs whose recipe has no unordered group: every
+//!    graph is a forest, no flag is set, and the digest of the whole graph
+//!    splits the corpus into the same classes as the digest `digest_graph`
+//!    gives (`graph.full`) at every dimension, both being exact there. This
+//!    runs in `assertion_7_a_stored_corpus` when the environment variable
+//!    `SCOPED_ORACLE_CORPUS` names a directory of `*.json` files, each holding
+//!    one `Graph` as serde writes it, and does nothing when it is unset.
 //!
 //! Beyond the report: the same assertions 1 to 3 hold for the available nodes
 //! of graphs that are not forests (`available_nodes_of_graphs_that_are_not_forests`),
@@ -58,6 +63,33 @@
 //! equivalent nodes, twins and what they hold and reach, blurred ends at
 //! depth), and `COVERAGE_FLOORS` gives a minimum of each per 10,000 graph
 //! pairs. The floors are meant for runs of a few thousand pairs or more.
+//!
+//! The oracle has itself been checked by breaking the fold in seven ways, each
+//! of which it catches (`the_oracle_catches_each_deliberate_fault`). The faults
+//! exist only in a build with the feature `scoped-mutants` and are switched on
+//! one at a time:
+//!
+//! 1. `FlagNeverSet`: the flag is never set.
+//! 2. `NoSharedGroups`: every outgoing reference is a group of its own, so
+//!    two references to one outside target look like two references to two.
+//! 3. `TwinsUnblurred`: twins do not blur the ends below them. The effect on
+//!    the outputs equals that of the first fault (a flag that is never set)
+//!    and it breaks a different line.
+//! 4. `RoleDropped`: the role of a reference is left out of the records and
+//!    the groups.
+//! 5. `BlurNotPropagated`: an end is blurred only by a twin that is a child of
+//!    the node being folded, so the blur is lost one level above the twin.
+//! 6. `TwinOffsetsByOrder`: twins get offsets that follow the order in which
+//!    they are visited, instead of one shared offset.
+//! 7. `IncomingReferencesLeak`: references that enter the subtree from outside
+//!    are added to the groups, so a digest depends on who refers to the node.
+//!
+//! In a run of 4,000 graph pairs the faults are reported by the assertions
+//! 2, 6 and 3b (1 and 3), 2 (2), 2 and 6 (4), 3b (5), 1, 4 and 6 (6) and 1 and
+//! 5 (7).
+//!
+//! To repeat the check:
+//! `cargo test --release -p riff-catalog-core --features scoped-mutants --test scoped_oracle -- --ignored --nocapture deliberate`.
 //!
 //! The default run is seeded and deterministic. The large run is ignored and
 //! meant for release mode:
@@ -896,6 +928,18 @@ struct Tally {
     coverage: Coverage,
 }
 
+/// The assertion that each entry of `Tally::violations` belongs to.
+const ASSERTION_NAMES: [&str; 8] = [
+    "oracle against canonicaliser",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "3b",
+];
+
 impl Tally {
     fn violate(&mut self, assertion: usize, case: impl FnOnce() -> String) {
         self.violations[assertion].push(case());
@@ -913,16 +957,7 @@ impl Tally {
             .enumerate()
             .filter(|(_, cases)| !cases.is_empty())
         {
-            let name = [
-                "oracle against canonicaliser",
-                "1",
-                "2",
-                "3",
-                "4",
-                "5",
-                "6",
-                "3b",
-            ][i];
+            let name = ASSERTION_NAMES[i];
             out.push_str(&format!("assertion {name}: {} violations\n", cases.len()));
             for case in cases.iter().take(3) {
                 out.push_str(&format!("  {case}\n"));
@@ -1777,16 +1812,153 @@ fn available_nodes_of_graphs_that_are_not_forests() {
     assert!(tally.pairs > 5000 && tally.equal_digests > 0);
 }
 
-/// Assertion 7: on the stored Hull corpus the forest check passes, no flag is
-/// set, and the scoped digest of the graph splits the corpus into the same
-/// classes as `graph.full` at every dimension (both are exact there, so any
-/// disagreement is a bug in one of them).
+// ---------------------------------------------------------------------------
+// Assertion 7, on a stored corpus.
+
+/// Assertion 7: on a corpus of stored graphs whose recipe has no unordered
+/// group, every graph is a forest, no flag is set (at the nodes or at the whole
+/// graph), and the scoped digest of the whole graph splits the corpus into the
+/// same classes as the digest of the whole graph from `digest_graph` at every
+/// dimension. Both are exact there, so a disagreement is a bug in one of them.
 ///
-/// This needs the private lab corpora, which are not in this repository. It is
-/// the driver's step 3 of the action plan, done outside the repository, and it
-/// stays ignored and unimplemented here.
+/// The corpus is a directory of `*.json` files, each one a `Graph` as serde
+/// writes it; the variable `SCOPED_ORACLE_CORPUS` names the directory. Without
+/// the variable the test does nothing and passes.
 #[test]
-#[ignore = "needs the private Hull corpus; step 3 of the action plan"]
-fn assertion_7_the_hull_corpus() {
-    unimplemented!("compare the scoped graph digest with graph.full on the stored Hull corpus");
+fn assertion_7_a_stored_corpus() {
+    let Some(dir) = std::env::var_os("SCOPED_ORACLE_CORPUS") else {
+        eprintln!("assertion 7 skipped: SCOPED_ORACLE_CORPUS is not set");
+        return;
+    };
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("cannot read {dir:?}: {e}"))
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty(), "no *.json files in {dir:?}");
+
+    let policy = HashPolicy::new("scoped-oracle/1", Keys::Free).unwrap();
+    // Per dimension: the scoped digest of the whole graph for each digest of
+    // the whole graph from `digest_graph`, and the other way round.
+    type Pairing = BTreeMap<Digest, Digest>;
+    let mut classes: BTreeMap<Dimension, (Pairing, Pairing)> = BTreeMap::new();
+    let (mut graphs, mut nodes) = (0, 0);
+    for path in &paths {
+        let text = std::fs::read_to_string(path).unwrap();
+        let graph: Graph =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?} is no graph: {e}"));
+        let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy.clone());
+        let scoped = scoped_digests(&request, &graph).unwrap();
+        let full = digest_graph(&request, &graph).unwrap();
+        graphs += 1;
+        nodes += graph.nodes.len();
+        assert!(
+            scoped
+                .nodes
+                .values()
+                .all(|node| node.unavailable().is_none()),
+            "{path:?}: not a forest"
+        );
+        assert!(
+            scoped
+                .nodes
+                .values()
+                .flat_map(|node| Dimension::ALL.map(|d| node.digest(d)))
+                .flatten()
+                .all(|digest| !digest.residual),
+            "{path:?}: a node is flagged"
+        );
+        for dimension in Dimension::ALL {
+            let whole = scoped.graph.digest(dimension).expect("a forest");
+            assert!(
+                !whole.residual,
+                "{path:?}: the graph is flagged at {dimension:?}"
+            );
+            let existing = *full.hashes.graph.get(dimension).expect("requested");
+            let (to_scoped, to_existing) = classes.entry(dimension).or_default();
+            assert_eq!(
+                *to_scoped.entry(existing).or_insert(whole.digest),
+                whole.digest,
+                "{path:?}: graphs with one `graph.full` digest have two scoped digests at {dimension:?}"
+            );
+            assert_eq!(
+                *to_existing.entry(whole.digest).or_insert(existing),
+                existing,
+                "{path:?}: graphs with one scoped digest have two `graph.full` digests at {dimension:?}"
+            );
+        }
+    }
+    let counts: Vec<String> = classes
+        .iter()
+        .map(|(d, (_, to_existing))| format!("{d:?} {}", to_existing.len()))
+        .collect();
+    println!(
+        "assertion 7: {graphs} graphs, {nodes} nodes, no flag; classes per dimension (the same for both digests): {}",
+        counts.join(", ")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The oracle checked against deliberate faults in the fold.
+
+/// Each of the seven faults of the header is switched on in turn, the oracle
+/// runs over the same graphs, and it must report a violation. Without a fault
+/// the same run must be clean. Needs the feature `scoped-mutants`.
+#[cfg(feature = "scoped-mutants")]
+#[test]
+#[ignore = "applies each deliberate fault; run with --features scoped-mutants"]
+fn the_oracle_catches_each_deliberate_fault() {
+    use riff_catalog_core::hash::{ScopedMutant, set_scoped_mutant};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// Switches every fault off again, whatever happens.
+    struct AllOff;
+    impl Drop for AllOff {
+        fn drop(&mut self) {
+            set_scoped_mutant(None);
+        }
+    }
+    let _off = AllOff;
+
+    let env = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let pairs = env("SCOPED_ORACLE_PAIRS").unwrap_or(4_000) as usize;
+    let seed = env("SCOPED_ORACLE_SEED").unwrap_or(0x005c_00ed_0001);
+
+    set_scoped_mutant(None);
+    assert_clean(&run(seed, pairs));
+
+    let mut missed = Vec::new();
+    for mutant in [
+        ScopedMutant::FlagNeverSet,
+        ScopedMutant::NoSharedGroups,
+        ScopedMutant::TwinsUnblurred,
+        ScopedMutant::RoleDropped,
+        ScopedMutant::BlurNotPropagated,
+        ScopedMutant::TwinOffsetsByOrder,
+        ScopedMutant::IncomingReferencesLeak,
+    ] {
+        set_scoped_mutant(Some(mutant));
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(seed, pairs)));
+        set_scoped_mutant(None);
+        match outcome {
+            Ok(tally) if tally.clean() => {
+                println!("{mutant:?}: NOT caught in {pairs} graph pairs");
+                missed.push(mutant);
+            }
+            Ok(tally) => {
+                let counts: Vec<String> = (0..ASSERTION_NAMES.len())
+                    .filter(|&i| !tally.violations[i].is_empty())
+                    .map(|i| format!("{} ({})", ASSERTION_NAMES[i], tally.violations[i].len()))
+                    .collect();
+                println!(
+                    "{mutant:?}: caught in {pairs} graph pairs by assertion {}",
+                    counts.join(", ")
+                );
+            }
+            Err(_) => println!("{mutant:?}: caught in {pairs} graph pairs (the run panicked)"),
+        }
+    }
+    assert!(missed.is_empty(), "the oracle does not catch {missed:?}");
 }

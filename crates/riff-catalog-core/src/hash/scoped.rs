@@ -92,6 +92,66 @@ const TAG_GRAPH: &str = "scoped.graph";
 /// The slot all roots share under the virtual root.
 const ROOT_LABEL: &str = "root";
 
+/// A deliberate fault in the fold, for checking that the oracle
+/// (`tests/scoped_oracle.rs`) catches what it is meant to catch. The faults
+/// exist only in a build with the feature `scoped-mutants`, which is off by
+/// default; without it every fault is permanently off and the fold is the one
+/// described in the module notes. One fault is switched on per thread with
+/// [`set_scoped_mutant`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "scoped-mutants"), allow(dead_code))]
+pub enum ScopedMutant {
+    /// The flag is never set.
+    FlagNeverSet,
+    /// Every outgoing reference is a group of its own, whatever its target.
+    NoSharedGroups,
+    /// Twins do not blur the ends below them.
+    TwinsUnblurred,
+    /// The role of a reference is left out of the records and the groups.
+    RoleDropped,
+    /// An end is blurred only by a twin that is a child of the node being
+    /// folded, not by a twin further down.
+    BlurNotPropagated,
+    /// Twins get offsets that follow the order in which they happen to be
+    /// visited, instead of one shared offset.
+    TwinOffsetsByOrder,
+    /// References that enter the subtree from outside are added to the groups.
+    IncomingReferencesLeak,
+}
+
+#[cfg(feature = "scoped-mutants")]
+thread_local! {
+    static MUTANT: std::cell::Cell<Option<ScopedMutant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Switch one fault on for the calling thread, or every fault off with `None`.
+#[cfg(feature = "scoped-mutants")]
+pub fn set_scoped_mutant(mutant: Option<ScopedMutant>) {
+    MUTANT.with(|cell| cell.set(mutant));
+}
+
+/// Whether a fault is switched on. Always false without the feature.
+fn fault(mutant: ScopedMutant) -> bool {
+    #[cfg(feature = "scoped-mutants")]
+    {
+        MUTANT.with(|cell| cell.get() == Some(mutant))
+    }
+    #[cfg(not(feature = "scoped-mutants"))]
+    {
+        let _ = mutant;
+        false
+    }
+}
+
+/// The role text of a reference as it enters a record.
+fn role_text(role: &'static str) -> &'static str {
+    if fault(ScopedMutant::RoleDropped) {
+        ""
+    } else {
+        role
+    }
+}
+
 /// The scoped digest of a node at one dimension, and whether it is residual.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedDigest {
@@ -554,8 +614,12 @@ impl<'a, 'g> Pass<'a, 'g> {
             }
             let mut total = 0u32;
             for &k in &order[start..end] {
-                offset[k as usize] = base;
-                twin[k as usize] = end - start > 1;
+                offset[k as usize] = if fault(ScopedMutant::TwinOffsetsByOrder) {
+                    base + total
+                } else {
+                    base
+                };
+                twin[k as usize] = end - start > 1 && !fault(ScopedMutant::TwinsUnblurred);
                 total += self.size[kids[k as usize].child as usize];
             }
             base += total;
@@ -570,7 +634,11 @@ impl<'a, 'g> Pass<'a, 'g> {
             ends.reserve(child_ends.len());
             for mut end in child_ends {
                 end.pos += offset[k];
-                end.blurred |= twin[k];
+                end.blurred = if fault(ScopedMutant::BlurNotPropagated) {
+                    twin[k]
+                } else {
+                    end.blurred || twin[k]
+                };
                 ends.push(end);
             }
         }
@@ -613,7 +681,7 @@ impl<'a, 'g> Pass<'a, 'g> {
             let reference = &self.refs[end.reference as usize];
             let mut record = Vec::new();
             encode::push_u32(&mut record, source.pos);
-            encode::push_str(&mut record, reference.role);
+            encode::push_str(&mut record, role_text(reference.role));
             encode::push_str(&mut record, reference.label);
             encode::push_u32(&mut record, target.pos);
             res.push(record);
@@ -628,7 +696,11 @@ impl<'a, 'g> Pass<'a, 'g> {
         let mut groups: Vec<(u32, Vec<Vec<u8>>)> = Vec::new();
         for end in kept.iter().filter(|end| !end.target) {
             let reference = &self.refs[end.reference as usize];
-            let marked = self.group[reference.dst as usize];
+            let marked = if fault(ScopedMutant::NoSharedGroups) {
+                0
+            } else {
+                self.group[reference.dst as usize]
+            };
             let index = if marked == 0 {
                 groups.push((reference.dst, Vec::new()));
                 self.group[reference.dst as usize] = groups.len() as u32;
@@ -638,12 +710,12 @@ impl<'a, 'g> Pass<'a, 'g> {
             };
             let mut member = Vec::new();
             encode::push_u32(&mut member, end.pos);
-            encode::push_str(&mut member, reference.role);
+            encode::push_str(&mut member, role_text(reference.role));
             encode::push_str(&mut member, reference.label);
             groups[index].1.push(member);
             live |= end.blurred;
         }
-        let out = groups
+        let mut out: Vec<Vec<u8>> = groups
             .into_iter()
             .map(|(target, members)| {
                 self.group[target as usize] = 0;
@@ -652,6 +724,17 @@ impl<'a, 'g> Pass<'a, 'g> {
                 group
             })
             .collect();
+        if fault(ScopedMutant::IncomingReferencesLeak) {
+            for end in kept.iter().filter(|end| end.target) {
+                let reference = &self.refs[end.reference as usize];
+                let mut group = Vec::new();
+                encode::push_u32(&mut group, end.pos);
+                encode::push_str(&mut group, reference.role);
+                encode::push_str(&mut group, reference.label);
+                out.push(group);
+            }
+        }
+        let live = live && !fault(ScopedMutant::FlagNeverSet);
 
         Folded {
             order,

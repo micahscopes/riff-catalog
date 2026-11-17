@@ -23,6 +23,8 @@ use crate::reference::{Facet, FacetAddress};
 use crate::text::Digest;
 
 pub use scoped::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
+#[cfg(feature = "scoped-mutants")]
+pub use scoped::{ScopedMutant, set_scoped_mutant};
 
 /// What to compute: a graph, the encoding contract, and which dimensions.
 ///
