@@ -43,6 +43,14 @@
 //! and the set of unavailable nodes is the set that reaches a node with two
 //! parents or a cycle (`availability_matches_reachability`).
 //!
+//! A run that passes the assertions proves little if the generator no longer
+//! produces the cases they are about. `Coverage` counts them from the specs
+//! and the digests (self-loops, repeated references, references to an
+//! ancestor, a descendant, another subtree and another tree, classes of
+//! equivalent nodes, twins and what they hold and reach, blurred ends at
+//! depth), and `COVERAGE_FLOORS` gives a minimum of each per 10,000 graph
+//! pairs. The floors are meant for runs of a few thousand pairs or more.
+//!
 //! The default run is seeded and deterministic. The large run is ignored and
 //! meant for release mode:
 //! `cargo test --release -p riff-catalog-core --test scoped_oracle -- --ignored --nocapture large`.
@@ -680,6 +688,8 @@ struct Tally {
     violations: [Vec<String>; 8],
     /// Assertion 3b: nodes and graphs whose flag was compared with the definition.
     flag_checks: usize,
+    /// What the generated graphs contain.
+    coverage: Coverage,
 }
 
 impl Tally {
@@ -764,6 +774,248 @@ impl Tally {
             v(6),
             v(0),
         );
+        let rows: Vec<String> = self
+            .coverage
+            .rows()
+            .iter()
+            .map(|(counter, count)| format!("{counter} {count}"))
+            .collect();
+        println!(
+            "{name}: coverage, over {} graph pairs: {}",
+            self.graph_pairs,
+            rows.join(", ")
+        );
+    }
+
+    /// Every counter of the generator at or above its floor.
+    fn assert_coverage(&self) {
+        let below = self.coverage.below_floor(self.graph_pairs);
+        assert!(
+            below.is_empty(),
+            "the generator no longer reaches:\n  {}",
+            below.join("\n  ")
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Coverage of the generator.
+
+/// What the generated graphs contain, counted from the specs and the digests
+/// alone (twins are nodes whose slot and digest repeat), so that a generator
+/// that stops reaching a case cannot pass silently: every counter has a floor
+/// in `COVERAGE_FLOORS`. The counters are over the first graph of each pair
+/// (the second is a mutation of it). The twin counters are summed over the two
+/// dimensions, since twins depend on the digest.
+#[derive(Default)]
+struct Coverage {
+    /// References by the position of the ends: the total; self-loops; a
+    /// reference repeated exactly (source, role, label and target equal to an
+    /// earlier one); target above the source; target below the source; same
+    /// tree but neither above nor below; across trees.
+    references: usize,
+    self_loops: usize,
+    parallel_edges: usize,
+    to_ancestor: usize,
+    to_descendant: usize,
+    to_other_subtree: usize,
+    across_trees: usize,
+    /// Classes of two or more nodes with equivalent fragments, found by the
+    /// brute-force oracle (per dimension).
+    classes_of_two: usize,
+    /// Nodes that have a twin, and of those the live ones (a reference
+    /// crosses the subtree).
+    twins: usize,
+    live_twins: usize,
+    /// Live twins with one or two levels of subtree below them.
+    live_twins_with_subtree: usize,
+    /// Live twins that have a twin of their own somewhere below.
+    live_twins_with_nested_twins: usize,
+    /// (Twin, reference) pairs where the reference starts inside the twin and
+    /// ends above it; and where it ends inside another twin of the same tie
+    /// class.
+    twin_to_ancestor: usize,
+    between_twins: usize,
+    /// Blurred ends. (Reference, end) pairs where the end lies two or more
+    /// levels below a twin that the reference crosses. (Reference) pairs where
+    /// the twin that blurs an end of the reference is two or more levels below
+    /// the node that records the reference (its lowest common ancestor).
+    /// (Reference, node) pairs where the twin is two or more levels below a
+    /// node whose digest lists the reference as leaving its subtree.
+    blurred_two_below_twin: usize,
+    blurred_two_below_resolver: usize,
+    blurred_two_below_reader: usize,
+}
+
+/// The minimum of each counter per 10,000 graph pairs of a run, about half of
+/// what the generator reaches. A run that reaches a case less often than this
+/// has a generator that has drifted.
+const COVERAGE_FLOORS: &[(&str, usize)] = &[
+    ("references", 15_000),
+    ("self_loops", 3_000),
+    ("parallel_edges", 600),
+    ("to_ancestor", 1_500),
+    ("to_descendant", 1_500),
+    ("to_other_subtree", 8_000),
+    ("across_trees", 1_200),
+    ("classes_of_two", 8_000),
+    ("twins", 9_000),
+    ("live_twins", 8_000),
+    ("twin_to_ancestor", 9),
+    ("between_twins", 450),
+    ("blurred_two_below_resolver", 35),
+];
+
+impl Coverage {
+    fn rows(&self) -> [(&'static str, usize); 17] {
+        [
+            ("references", self.references),
+            ("self_loops", self.self_loops),
+            ("parallel_edges", self.parallel_edges),
+            ("to_ancestor", self.to_ancestor),
+            ("to_descendant", self.to_descendant),
+            ("to_other_subtree", self.to_other_subtree),
+            ("across_trees", self.across_trees),
+            ("classes_of_two", self.classes_of_two),
+            ("twins", self.twins),
+            ("live_twins", self.live_twins),
+            ("live_twins_with_subtree", self.live_twins_with_subtree),
+            (
+                "live_twins_with_nested_twins",
+                self.live_twins_with_nested_twins,
+            ),
+            ("twin_to_ancestor", self.twin_to_ancestor),
+            ("between_twins", self.between_twins),
+            ("blurred_two_below_twin", self.blurred_two_below_twin),
+            (
+                "blurred_two_below_resolver",
+                self.blurred_two_below_resolver,
+            ),
+            ("blurred_two_below_reader", self.blurred_two_below_reader),
+        ]
+    }
+
+    /// The counters below their floor for a run of `graph_pairs` pairs.
+    fn below_floor(&self, graph_pairs: usize) -> Vec<String> {
+        let rows = self.rows();
+        let mut below = Vec::new();
+        for &(name, floor) in COVERAGE_FLOORS {
+            let count = rows
+                .iter()
+                .find(|row| row.0 == name)
+                .unwrap_or_else(|| panic!("no counter {name}"))
+                .1;
+            if count * 10_000 < floor * graph_pairs {
+                below.push(format!(
+                    "{name}: {count} in {graph_pairs} graph pairs, floor {floor} per 10,000"
+                ));
+            }
+        }
+        below
+    }
+}
+
+/// Count what the graph `a` (a forest) contains. The counters read the spec
+/// and the digests, and nothing of the fold.
+fn measure(cov: &mut Coverage, a: &Analysed) {
+    let spec = &a.spec;
+    let n = spec.n();
+    // The node and its ancestors, the node first.
+    let above: Vec<Vec<usize>> = (0..n).map(|x| spec.ancestors_or_self(x)).collect();
+    let depth = |x: usize| above[x].len() - 1;
+    let tree_root = |x: usize| *above[x].last().expect("a node");
+    let subtree: Vec<Vec<usize>> = (0..n).map(|x| spec.subtree(x)).collect();
+    let inside = |t: usize, x: usize| subtree[t].contains(&x);
+    let refs: Vec<(usize, EdgeRole, &str, usize)> = spec.references().copied().collect();
+
+    for (i, &reference) in refs.iter().enumerate() {
+        let (source, _, _, target) = reference;
+        cov.references += 1;
+        cov.parallel_edges += usize::from(refs[..i].contains(&reference));
+        if source == target {
+            cov.self_loops += 1;
+        } else if above[source].contains(&target) {
+            cov.to_ancestor += 1;
+        } else if above[target].contains(&source) {
+            cov.to_descendant += 1;
+        } else if tree_root(source) == tree_root(target) {
+            cov.to_other_subtree += 1;
+        } else {
+            cov.across_trees += 1;
+        }
+    }
+
+    for d in 0..DIMS.len() {
+        let digest = |x: usize| a.nodes[x].as_ref().expect("a forest")[d].digest;
+        let slot = |x: usize| {
+            spec.children
+                .iter()
+                .find(|c| c.3 == x)
+                .map(|c| (c.0, c.1, c.2))
+        };
+        // The other nodes of the tie class of a node: the same slot (roots
+        // share one) and the same digest.
+        let ties: Vec<Vec<usize>> = (0..n)
+            .map(|t| {
+                (0..n)
+                    .filter(|&s| s != t && slot(s) == slot(t) && digest(s) == digest(t))
+                    .collect()
+            })
+            .collect();
+        let twin = |t: usize| !ties[t].is_empty();
+        let crossing = |t: usize| refs.iter().any(|r| inside(t, r.0) != inside(t, r.3));
+
+        for t in (0..n).filter(|&t| twin(t)) {
+            cov.twins += 1;
+            if !crossing(t) {
+                continue;
+            }
+            cov.live_twins += 1;
+            let height = subtree[t]
+                .iter()
+                .map(|&x| depth(x) - depth(t))
+                .max()
+                .expect("the node itself");
+            cov.live_twins_with_subtree += usize::from((1..=2).contains(&height));
+            cov.live_twins_with_nested_twins +=
+                usize::from(subtree[t].iter().any(|&x| x != t && twin(x)));
+        }
+
+        for &(source, _, _, target) in &refs {
+            // Starting inside a twin and ending outside it.
+            for t in (0..n).filter(|&t| twin(t) && inside(t, source) && !inside(t, target)) {
+                cov.twin_to_ancestor += usize::from(above[t].contains(&target));
+                cov.between_twins += usize::from(ties[t].iter().any(|&u| inside(u, target)));
+            }
+            // An end two or more levels below a twin that the reference crosses.
+            for (end, other) in [(source, target), (target, source)] {
+                cov.blurred_two_below_twin += usize::from((0..n).any(|t| {
+                    twin(t) && inside(t, end) && !inside(t, other) && depth(end) >= depth(t) + 2
+                }));
+            }
+            // Recorded at the lowest common ancestor, when there is one.
+            if tree_root(source) == tree_root(target) {
+                let lca = *above[source]
+                    .iter()
+                    .find(|&&x| inside(x, target))
+                    .expect("the same tree");
+                cov.blurred_two_below_resolver +=
+                    usize::from([source, target].iter().any(|&end| {
+                        (0..n).any(|t| {
+                            twin(t)
+                                && inside(lca, t)
+                                && inside(t, end)
+                                && depth(t) >= depth(lca) + 2
+                        })
+                    }));
+            }
+            // Listed as leaving the subtree of a node.
+            for &v in above[source].iter().filter(|&&v| !inside(v, target)) {
+                cov.blurred_two_below_reader += usize::from((0..n).any(|t| {
+                    twin(t) && inside(v, t) && inside(t, source) && depth(t) >= depth(v) + 2
+                }));
+            }
+        }
     }
 }
 
@@ -772,7 +1024,14 @@ fn describe(a: &Spec, u: usize, b: &Spec, v: usize, dimension: Dimension) -> Str
 }
 
 /// Assertions 1 to 3 over every pair of available nodes of two analysed graphs.
-fn check_pairs(tally: &mut Tally, a: &Analysed, b: &Analysed, skip_equal_nodes: bool) {
+/// Returns, for the pairs inside one graph (`skip_equal_nodes`, the second
+/// graph being the first), the number of classes of two or more nodes with
+/// equivalent fragments, per dimension; otherwise 0.
+fn check_pairs(tally: &mut Tally, a: &Analysed, b: &Analysed, skip_equal_nodes: bool) -> usize {
+    // Per node and dimension: some node of a lower index is equivalent, some
+    // node of a higher index is.
+    let mut lower = vec![[false; 2]; a.spec.n()];
+    let mut higher = vec![[false; 2]; a.spec.n()];
     for u in 0..a.spec.n() {
         for v in 0..b.spec.n() {
             if skip_equal_nodes && u == v {
@@ -784,6 +1043,13 @@ fn check_pairs(tally: &mut Tally, a: &Analysed, b: &Analysed, skip_equal_nodes: 
             for (d, &dimension) in DIMS.iter().enumerate() {
                 tally.pairs += 1;
                 let eq = equivalent(&a.spec, u, &b.spec, v, dimension);
+                if skip_equal_nodes && eq {
+                    if v < u {
+                        lower[u][d] = true;
+                    } else {
+                        higher[u][d] = true;
+                    }
+                }
                 let same = du[d].digest == dv[d].digest;
                 let (fu, fv) = (du[d].residual, dv[d].residual);
                 tally.equivalent += usize::from(eq);
@@ -819,6 +1085,11 @@ fn check_pairs(tally: &mut Tally, a: &Analysed, b: &Analysed, skip_equal_nodes: 
             }
         }
     }
+    // The least node of a class that has more than one member.
+    (0..a.spec.n())
+        .flat_map(|u| (0..2).map(move |d| (u, d)))
+        .filter(|&(u, d)| higher[u][d] && !lower[u][d])
+        .count()
 }
 
 /// Assertion 3b: the flag is exactly the twin condition of section 4.3 of the
@@ -1147,7 +1418,8 @@ fn run(seed: u64, graph_pairs: usize) -> Tally {
         tally.graph_pairs += 1;
         check_pairs(&mut tally, &a, &b, false);
         // Pairs inside one graph: twins and repeated shapes are likeliest there.
-        check_pairs(&mut tally, &a, &a, true);
+        tally.coverage.classes_of_two += check_pairs(&mut tally, &a, &a, true);
+        measure(&mut tally.coverage, &a);
         check_whole_graphs(&mut tally, &a, &b);
         count_nodes(&mut tally, &a);
         check_flag_condition(&mut tally, &a);
@@ -1168,6 +1440,7 @@ fn the_scoped_digest_means_the_equivalence_of_fragments() {
     let tally = run(0x005c_00ed_0001, 12_000);
     tally.print("scoped oracle");
     assert_clean(&tally);
+    tally.assert_coverage();
     // The run must reach the cases the assertions are about.
     assert!(
         tally.equivalent > 1000 && tally.collisions > 0 && tally.flagged_nodes > 0,
@@ -1185,6 +1458,7 @@ fn the_scoped_digest_means_the_equivalence_of_fragments_large() {
     let tally = run(env("SCOPED_ORACLE_SEED").unwrap_or(0x005c_00ed_0002), pairs);
     tally.print("scoped oracle, large");
     assert_clean(&tally);
+    tally.assert_coverage();
     assert!(tally.pairs >= 200_000, "only {} checks", tally.pairs);
 }
 
