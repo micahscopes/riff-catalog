@@ -21,6 +21,14 @@
 //!   separately and allowed only when the graph's skeleton has a cycle once
 //!   directions are ignored, because colour refinement identifies forests.
 //!
+//! The library also reports, for the whole graph, whether the colouring of the
+//! bare shape gives every node a colour of its own (`GraphHashes::shape_discrete`)
+//! and whether each facet address is exact (`GraphHashes::facet_exact`, with the
+//! bit of the joint pass where the address needs it). A graph with a discrete
+//! shape must have no collision: the corpus asserts that no address claimed
+//! exact is equal to the address of a graph with a different meaning, and that
+//! graphs with equal addresses carry equal bits.
+//!
 //! The random corpus below contains no pair that colour refinement cannot
 //! separate; `a_collision_inside_a_component_is_reported` supplies one, and
 //! `a_larger_corpus_contains_collisions` (run explicitly) finds some at random.
@@ -196,12 +204,24 @@ fn kept(spec: &Spec, facet: &[Dimension]) -> exact::Graph {
     exact::Graph { labels, edges }
 }
 
-fn exact_equal(a: &exact::Graph, b: &exact::Graph) -> Option<bool> {
-    let canon = |g: &exact::Graph| match exact::canonicalize(g, exact::Budget::default()) {
+/// The canonical form of a graph, if the exact canonicaliser gets there within
+/// its budget.
+fn canonical_form(g: &exact::Graph) -> Option<exact::Graph> {
+    match exact::canonicalize(g, exact::Budget::default()) {
         exact::Outcome::Exact { canonical, .. } => Some(canonical),
         _ => None,
-    };
-    Some(canon(a)? == canon(b)?)
+    }
+}
+
+/// A short stand-in for a canonical form, to keep it in a bucket.
+fn form_id(g: &exact::Graph) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    g.labels.hash(&mut hasher);
+    for edge in &g.edges {
+        (edge.from, edge.to, &edge.role).hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// Whether 1-WL colour refinement (over labels and edges, both directions)
@@ -245,10 +265,19 @@ fn hashes_of(g: &Graph) -> GraphHashes {
     digest_graph(&request, g).unwrap().hashes
 }
 
-fn address(g: &Graph, hashes: &GraphHashes, facet: &[Dimension]) -> Digest {
+/// The address of a graph at a facet, and whether the library says it is exact:
+/// the bits of the hashes, and for a facet that needs the joint pass the bit of
+/// that pass.
+fn address(g: &Graph, hashes: &GraphHashes, facet: &[Dimension]) -> (Digest, bool) {
     let policy = HashPolicy::new("oracle/1", Keys::Free).unwrap();
     let facet_ref = Facet::new(policy.policy_id(), facet.iter().copied()).unwrap();
-    facet_address(&policy, g, hashes, &facet_ref).unwrap().address_digest()
+    let digest = facet_address(&policy, g, hashes, &facet_ref).unwrap().address_digest();
+    let exact = if hashes.needs_joint(&facet_ref) {
+        joint_pass(&policy, g, &facet_ref.dimensions).unwrap().discrete
+    } else {
+        hashes.facet_exact(&facet_ref)
+    };
+    (digest, exact)
 }
 
 /// Whether the library reports a tainted component at some dimension of the
@@ -324,6 +353,95 @@ struct Tally {
     /// Nodes in those graphs, and nodes not exact at some dimension.
     nodes: usize,
     flagged_nodes: usize,
+    /// Graphs whose shape colouring is discrete (`GraphHashes::shape_discrete`).
+    shape_discrete_graphs: usize,
+    /// (pair, facet) checks by the shape bit of the two graphs: true on both,
+    /// or false on at least one.
+    checks_shape_discrete: usize,
+    checks_shape_symmetric: usize,
+    /// Of the colliding checks, those where the shape bit is false on both
+    /// graphs. The others are collisions the bit failed to flag.
+    collisions_shape_symmetric: usize,
+    /// Colliding checks on which the library claims exactness: the shape bit
+    /// of a graph, or `facet_exact` at the facet (with the joint pass where the
+    /// address needs it), is true. Every such collision is a defect.
+    claimed_exact: Vec<String>,
+    /// Addresses of graphs at facets, grouped by facet and address, with what
+    /// the exact canonicaliser says about the members of each group.
+    classes: BTreeMap<(u8, Digest), Class>,
+}
+
+/// The graphs of the corpus that share one address at one facet.
+#[derive(Default)]
+struct Class {
+    /// The canonical forms of the members' `keep_F` graphs.
+    forms: std::collections::BTreeSet<u64>,
+    members: usize,
+    /// Members whose graph has a symmetric shape (`shape_discrete` false), and
+    /// members whose address `facet_exact` does not claim.
+    shape_symmetric: usize,
+    not_claimed: usize,
+}
+
+/// What the groups of equal addresses show about the bits. A group whose
+/// members' canonical forms differ is a collision, between any two graphs of
+/// the corpus and not only the two of a pair. A group of several graphs whose
+/// forms are all one shows no collision. Neither says that an address is exact
+/// in fact: a graph alone in its group shows nothing, and a partner that would
+/// collide may not be among the graphs generated.
+#[derive(Default, Debug)]
+struct ClassReport {
+    /// Groups, and graphs in them.
+    groups: usize,
+    members: usize,
+    /// Groups where the bits of the members disagree: equal addresses must
+    /// carry equal bits.
+    disagreements: usize,
+    /// For each bit: members that the bit does not claim exact, split by what
+    /// the group shows.
+    shape: BitReport,
+    facet: BitReport,
+}
+
+#[derive(Default, Debug)]
+struct BitReport {
+    /// Not claimed, in a group with a collision.
+    colliding: usize,
+    /// Not claimed, in a group of several graphs that all keep one graph: no
+    /// collision on this corpus, so the bit may be a false alarm (or the
+    /// partner that would collide is not among the graphs generated).
+    false_alarm: usize,
+    /// Not claimed, alone in the group: no evidence either way.
+    alone: usize,
+    /// Claimed exact, and of those in a group with a collision (a defect).
+    claimed: usize,
+    claimed_colliding: usize,
+}
+
+impl Tally {
+    fn class_report(&self) -> ClassReport {
+        let mut report = ClassReport::default();
+        for class in self.classes.values() {
+            report.groups += 1;
+            report.members += class.members;
+            let agree = |not: usize| not == 0 || not == class.members;
+            if !agree(class.shape_symmetric) || !agree(class.not_claimed) {
+                report.disagreements += 1;
+            }
+            for (bit, not) in [(&mut report.shape, class.shape_symmetric), (&mut report.facet, class.not_claimed)] {
+                bit.claimed += class.members - not;
+                if class.forms.len() > 1 {
+                    bit.colliding += not;
+                    bit.claimed_colliding += class.members - not;
+                } else if class.members > 1 {
+                    bit.false_alarm += not;
+                } else {
+                    bit.alone += not;
+                }
+            }
+        }
+        report
+    }
 }
 
 fn facets(sizes: &[usize]) -> Vec<Vec<Dimension>> {
@@ -354,16 +472,34 @@ fn compare(tally: &mut Tally, a: &Spec, b: &Spec, sizes: &[usize]) {
             .count();
         tally.flagged_nodes += nodes_flagged;
         tally.flagged_graphs += usize::from(nodes_flagged > 0);
+        tally.shape_discrete_graphs += usize::from(hashes.shape_discrete);
     }
     for facet in facets(sizes) {
         tally.pairs += 1;
         let (ka, kb) = (kept(a, &facet), kept(b, &facet));
-        let Some(same) = exact_equal(&ka, &kb) else {
+        let (Some(ca), Some(cb)) = (canonical_form(&ka), canonical_form(&kb)) else {
             tally.skipped += 1;
             continue;
         };
-        let equal_address = address(&ga, &ha, &facet) == address(&gb, &hb, &facet);
+        let same = ca == cb;
+        let ((address_a, exact_a), (address_b, exact_b)) = (address(&ga, &ha, &facet), address(&gb, &hb, &facet));
+        let equal_address = address_a == address_b;
         let case = || format!("facet {facet:?}\n  A {a:?}\n  B {b:?}");
+
+        let mask: u8 = facet.iter().map(|d| 1u8 << DIMS.iter().position(|x| x == d).unwrap()).sum();
+        for (address, form, hashes, exact) in [(address_a, &ca, &ha, exact_a), (address_b, &cb, &hb, exact_b)] {
+            let class = tally.classes.entry((mask, address)).or_default();
+            class.forms.insert(form_id(form));
+            class.members += 1;
+            class.shape_symmetric += usize::from(!hashes.shape_discrete);
+            class.not_claimed += usize::from(!exact);
+        }
+        if ha.shape_discrete && hb.shape_discrete {
+            tally.checks_shape_discrete += 1;
+        } else {
+            tally.checks_shape_symmetric += 1;
+        }
+
         if same && !equal_address {
             tally.split.push(case());
         }
@@ -379,6 +515,11 @@ fn compare(tally: &mut Tally, a: &Spec, b: &Spec, sizes: &[usize]) {
                 tally.outside += 1;
             } else {
                 tally.unflagged.push(case());
+            }
+            if ha.shape_discrete || hb.shape_discrete || exact_a || exact_b {
+                tally.claimed_exact.push(case());
+            } else {
+                tally.collisions_shape_symmetric += 1;
             }
         }
     }
@@ -396,14 +537,20 @@ fn run(seed: u64, pairs: usize, sizes: &[usize]) -> Tally {
 }
 
 fn report(tally: &Tally) -> String {
+    let classes = tally.class_report();
     let mut out = format!(
         "{} (pair, facet) checks, {} skipped; {} splits of equal meaning; {} false agreements; \
-         {} collisions on graphs with no tainted component whose skeleton is a forest\n",
+         {} collisions on graphs with no tainted component whose skeleton is a forest; \
+         {} collisions on an address the library claims exact; {} groups of equal addresses whose \
+         members disagree on the bits, {} members claimed exact in a group with a collision\n",
         tally.pairs,
         tally.skipped,
         tally.split.len(),
         tally.false_agreement.len(),
-        tally.unflagged.len()
+        tally.unflagged.len(),
+        tally.claimed_exact.len(),
+        classes.disagreements,
+        classes.shape.claimed_colliding + classes.facet.claimed_colliding,
     );
     for case in tally.split.iter().take(3) {
         out.push_str(&format!("split: {case}\n"));
@@ -413,6 +560,9 @@ fn report(tally: &Tally) -> String {
     }
     for case in tally.unflagged.iter().take(3) {
         out.push_str(&format!("unflagged collision: {case}\n"));
+    }
+    for case in tally.claimed_exact.iter().take(3) {
+        out.push_str(&format!("collision on an address claimed exact: {case}\n"));
     }
     out
 }
@@ -436,11 +586,50 @@ fn print_summary(name: &str, tally: &Tally) {
         tally.flagged_nodes,
         tally.nodes
     );
+    let colliding = tally.exempt + tally.false_agreement.len();
+    println!(
+        "{name}, shape bit: {} of {} graphs have a discrete shape; {} checks with the bit true on both \
+         graphs, {} with it false on at least one; {} of the {} colliding checks have it false on both \
+         graphs, {} collisions have it true on a graph",
+        tally.shape_discrete_graphs,
+        tally.graphs,
+        tally.checks_shape_discrete,
+        tally.checks_shape_symmetric,
+        tally.collisions_shape_symmetric,
+        colliding,
+        tally.claimed_exact.len(),
+    );
+    let classes = tally.class_report();
+    for (what, bit) in [("shape bit", &classes.shape), ("facet_exact", &classes.facet)] {
+        let not_claimed = bit.colliding + bit.false_alarm + bit.alone;
+        println!(
+            "{name}, {what}, over {} addresses (graph, facet) in {} groups of equal address: {} claimed exact \
+             ({} of them in a group with a collision); {} not claimed: {} in a group with a collision, {} \
+             in a group of several graphs that all keep one graph (no collision seen), {} alone in their \
+             group (no evidence); groups whose members disagree on the bits: {}",
+            classes.members,
+            classes.groups,
+            bit.claimed,
+            bit.claimed_colliding,
+            not_claimed,
+            bit.colliding,
+            bit.false_alarm,
+            bit.alone,
+            classes.disagreements,
+        );
+    }
 }
 
 fn assert_clean(tally: &Tally) {
+    let classes = tally.class_report();
     assert!(
-        tally.split.is_empty() && tally.false_agreement.is_empty() && tally.unflagged.is_empty(),
+        tally.split.is_empty()
+            && tally.false_agreement.is_empty()
+            && tally.unflagged.is_empty()
+            && tally.claimed_exact.is_empty()
+            && classes.disagreements == 0
+            && classes.shape.claimed_colliding == 0
+            && classes.facet.claimed_colliding == 0,
         "{}",
         report(tally)
     );
@@ -547,7 +736,13 @@ fn collisions_outside_the_components_are_not_reported() {
 /// 33 times larger, takes about a minute with `--release`, and is run
 /// explicitly: `cargo test --release --test hash_oracle -- --ignored --nocapture`.
 /// Every collision it finds must be covered by the report or lie on a graph
-/// whose skeleton has a cycle, which the report does not cover.
+/// whose skeleton has a cycle, which the report does not cover. Every
+/// collision must also lie on two graphs whose shape bit is false
+/// (`GraphHashes::shape_discrete`), and on no address that `facet_exact`
+/// claims: a graph with a discrete shape has no collision (Lemma D of the
+/// design report). The summary prints how many checks and collisions have the
+/// bit false, and how many addresses the bits do not claim although no
+/// collision was seen.
 #[test]
 #[ignore = "about a minute in release mode; run explicitly"]
 fn a_larger_corpus_contains_collisions() {
@@ -556,5 +751,10 @@ fn a_larger_corpus_contains_collisions() {
         print_summary(name, &tally);
         assert!(tally.exempt > 0, "{name}: the corpus should contain a collision");
         assert_clean(&tally);
+        assert_eq!(
+            tally.collisions_shape_symmetric,
+            tally.exempt + tally.false_agreement.len(),
+            "{name}: every collision lies on two graphs with a symmetric shape"
+        );
     }
 }
