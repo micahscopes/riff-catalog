@@ -6,16 +6,19 @@ use riff_catalog_core::Digest;
 use riff_catalog_core::meta::MetaRecord;
 
 use crate::CLAIMS_SCHEMA_VERSION;
+use crate::check::CheckTarget;
 use crate::claim::Witness;
 use crate::scope::{Acceptance, Basis, Predicate, Scope, Verdict};
 use crate::subject::Subject;
+use crate::support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
 
 /// A unary, witnessed property of one subject:
 /// `subject attests property P, within scope, on basis, witnessed by W` — the
 /// gating direction of invariant I13, and a link with one end. Structural
 /// hashing cannot see "verified-total" or "memory-safe"; attestations carry
 /// such guarantees, and guarantee-bearing queries exclude whatever lacks them.
-/// A refuted attestation never permits anything (invariant L6).
+/// A refuted attestation never permits anything, and blocks the gate for its
+/// subject and property (invariant L6, [`support()`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Attestation {
@@ -54,6 +57,18 @@ impl Attestation {
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
         self
+    }
+
+    /// What the support rule reads of this attestation.
+    pub fn evidence(&self) -> Evidence<'_> {
+        Evidence {
+            kind: CheckTarget::Attestation,
+            id: self.attestation_id(),
+            predicate: &self.property,
+            scope: &self.scope,
+            verdict: self.verdict,
+            basis: self.basis,
+        }
     }
 
     /// `meta("riffcat.attestation") u32(version) digest(subject id)
@@ -102,26 +117,75 @@ impl AttestationSet {
         self.attestations.is_empty()
     }
 
-    /// Subject ids (`Subject::subject_id`) attested with a property of this
-    /// name, among the attestations `accept` counts.
-    pub fn subjects_with(&self, property: &str, accept: &Acceptance) -> BTreeSet<Digest> {
-        self.attestations
-            .values()
-            .filter(|attestation| {
-                attestation.property.name.as_str() == property
-                    && accept.accepts(&attestation.scope, attestation.verdict, attestation.basis)
-            })
-            .map(|attestation| attestation.subject.subject_id())
-            .collect()
+    /// What the attestations of one subject (`subject` is a subject id) say
+    /// about a property, by the rule in [`support()`].
+    pub fn support_for(
+        &self,
+        wanted: &PredicateMatch,
+        subject: &Digest,
+        accept: &Acceptance,
+        refuted: &RefutedTargets,
+    ) -> Support {
+        support(
+            self.attestations
+                .values()
+                .filter(|attestation| attestation.subject.subject_id() == *subject)
+                .map(Attestation::evidence),
+            wanted,
+            accept,
+            refuted,
+        )
     }
 
     /// The gate: does this subject carry the property, on evidence `accept`
-    /// counts? `subject` is a subject id.
-    pub fn permits(&self, property: &str, subject: &Digest, accept: &Acceptance) -> bool {
-        self.attestations.values().any(|attestation| {
-            attestation.property.name.as_str() == property
-                && attestation.subject.subject_id() == *subject
-                && accept.accepts(&attestation.scope, attestation.verdict, attestation.basis)
-        })
+    /// counts and with nothing refuting it?
+    pub fn permits(
+        &self,
+        wanted: &PredicateMatch,
+        subject: &Digest,
+        accept: &Acceptance,
+        refuted: &RefutedTargets,
+    ) -> bool {
+        self.support_for(wanted, subject, accept, refuted) == Support::Supported
     }
+
+    /// The gate over every attested subject: those that carry the property
+    /// and those blocked by a refuting record. A subject with neither is in
+    /// neither set.
+    pub fn gate(
+        &self,
+        wanted: &PredicateMatch,
+        accept: &Acceptance,
+        refuted: &RefutedTargets,
+    ) -> Gate {
+        let mut by_subject: BTreeMap<Digest, Vec<Evidence<'_>>> = BTreeMap::new();
+        for attestation in self.attestations.values() {
+            by_subject
+                .entry(attestation.subject.subject_id())
+                .or_default()
+                .push(attestation.evidence());
+        }
+        let mut gate = Gate::default();
+        for (subject, records) in by_subject {
+            match support(records, wanted, accept, refuted) {
+                Support::Supported => {
+                    gate.permitted.insert(subject);
+                }
+                Support::Refuted(_) => {
+                    gate.blocked.insert(subject);
+                }
+                Support::Unsupported => {}
+            }
+        }
+        gate
+    }
+}
+
+/// The result of [`AttestationSet::gate`], as subject ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Gate {
+    /// Subjects that carry the property.
+    pub permitted: BTreeSet<Digest>,
+    /// Subjects with a refuting record for the property, which carry nothing.
+    pub blocked: BTreeSet<Digest>,
 }

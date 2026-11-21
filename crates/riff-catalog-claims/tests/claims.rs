@@ -332,11 +332,29 @@ fn attestation_gates_by_property() {
     ));
 
     let accept = Acceptance::default();
-    assert!(set.permits("verified-total", &verified.subject_id(), &accept));
-    assert!(!set.permits("verified-total", &unverified.subject_id(), &accept));
-    assert!(!set.permits("memory-safe", &verified.subject_id(), &accept));
+    let none = RefutedTargets::none();
+    let wanted = |name: &str| PredicateMatch::named(name);
+    assert!(set.permits(
+        &wanted("verified-total"),
+        &verified.subject_id(),
+        &accept,
+        &none
+    ));
+    assert!(!set.permits(
+        &wanted("verified-total"),
+        &unverified.subject_id(),
+        &accept,
+        &none
+    ));
+    assert!(!set.permits(
+        &wanted("memory-safe"),
+        &verified.subject_id(),
+        &accept,
+        &none
+    ));
     assert_eq!(
-        set.subjects_with("verified-total", &accept),
+        set.gate(&wanted("verified-total"), &accept, &none)
+            .permitted,
         [verified.subject_id()].into()
     );
 }

@@ -219,7 +219,20 @@ Attestations and links also say how far they reach:
 
 A query counts an attestation only when it is `holds`, its basis is accepted, its assumptions are unconditional or
 listed with `--assume ROOT`, and its inputs are every input or `--accept-listed` was given. `--basis proof,test`
-narrows the accepted bases (default: all). A refuted record never counts.
+narrows the accepted bases (default: all).
+
+A refutation outweighs support:
+
+- A subject with a refuted attestation of the same property is excluded, however many records hold, and whatever the
+  scope and basis of the refuting record. The output counts the rows excluded for this reason. This is deliberately
+  conservative: a refutation at one listed set of inputs does not contradict a record that holds at another listed
+  set, but the query leaves the row out and says why.
+- A `refuted` check that points at an attestation removes that attestation from the evidence, whether it held or
+  refuted. The row is counted if another attestation still holds. A confirming check changes nothing, and a later
+  confirming check does not undo a refuting one; a corrected statement is a new record.
+
+The rule is one function, `riff_catalog_claims::support`, so that a program reporting on links applies it to the same
+records in the same way.
 
 ```sh
 riffcat-core attest add --unit calc-expr --subject 'left::=area' --property total \

@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
-use riff_catalog_claims::{Acceptance, AttestationSet, Basis, ClaimSet, FacetClosure, Subject};
+use riff_catalog_claims::{
+    Acceptance, AttestationSet, Basis, ClaimSet, FacetClosure, Gate, PredicateMatch,
+    RefutedTargets, Subject,
+};
 use riff_catalog_core::{Digest, Dimension, Facet};
 
 use crate::corpus::{Corpus, DigestRow, matches_selector};
@@ -87,16 +90,15 @@ pub fn bucket(
         None
     };
 
-    let permitted = permitted_subjects(corpus, args)?;
+    let gate = attestation_gate(corpus, args)?;
 
     let mut classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
-    let mut excluded = 0usize;
+    let mut excluded = Excluded::default();
     let mut considered = 0usize;
     for row in &rows {
         let address = address_of(row, &dimensions)?;
-        if let Some(permitted) = &permitted {
-            if !permitted.contains(&row_subject_id(row, &dimensions)?) {
-                excluded += 1;
+        if let Some(gate) = &gate {
+            if !excluded.admits(gate, row_subject_id(row, &dimensions)?) {
                 continue;
             }
         }
@@ -150,9 +152,13 @@ pub fn bucket(
             unit = args.unit,
             facet = args.facet,
             mode = args.mode,
-            gate = match (&args.require, excluded) {
-                (Some(property), n) => format!("; {n} rows excluded (lack `{property}`)"),
-                _ => String::new(),
+            gate = match &args.require {
+                Some(property) => format!(
+                    "; {} rows excluded (lack `{property}`{})",
+                    excluded.rows,
+                    excluded.blocked_note()
+                ),
+                None => String::new(),
             },
         );
     }
@@ -176,18 +182,53 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
 }
 
 /// The attestation gate: the subjects carrying `--require`'s property on
-/// evidence the querier accepts, as subject ids. Shared by bucket AND overlap —
+/// evidence the querier accepts, and the subjects a refuting record or check
+/// blocks, as subject ids. The rule is `riff_catalog_claims::support`, the one
+/// a status that reads the same records uses. Shared by bucket AND overlap —
 /// overlap silently bypassing the gate was external review pass 2's P1.
-fn permitted_subjects(corpus: &Corpus, args: &QueryArgs) -> Result<Option<BTreeSet<Digest>>> {
-    match &args.require {
-        Some(property) => {
-            let mut set = AttestationSet::new();
-            for attestation in corpus.attestations()? {
-                set.insert(attestation);
-            }
-            Ok(Some(set.subjects_with(property, &acceptance(args)?)))
+fn attestation_gate(corpus: &Corpus, args: &QueryArgs) -> Result<Option<Gate>> {
+    let Some(property) = &args.require else {
+        return Ok(None);
+    };
+    let mut set = AttestationSet::new();
+    for attestation in corpus.attestations()? {
+        set.insert(attestation);
+    }
+    let refuted = RefutedTargets::from_checks(&corpus.checks()?);
+    Ok(Some(set.gate(
+        &PredicateMatch::named(property.as_str()),
+        &acceptance(args)?,
+        &refuted,
+    )))
+}
+
+/// The rows the attestation gate left out, and how many of those it left out
+/// because a refuting record or check blocks them.
+#[derive(Default)]
+struct Excluded {
+    rows: usize,
+    blocked: usize,
+}
+
+impl Excluded {
+    /// Whether the gate lets this subject through, counting it when not.
+    fn admits(&mut self, gate: &Gate, subject: Digest) -> bool {
+        if gate.permitted.contains(&subject) {
+            return true;
         }
-        None => Ok(None),
+        self.rows += 1;
+        if gate.blocked.contains(&subject) {
+            self.blocked += 1;
+        }
+        false
+    }
+
+    /// `; 2 of them blocked by a refuting record or check`, or nothing.
+    fn blocked_note(&self) -> String {
+        match self.blocked {
+            0 => String::new(),
+            n => format!("; {n} of them blocked by a refuting record or check"),
+        }
     }
 }
 
@@ -216,20 +257,19 @@ pub fn overlap(
         None
     };
 
-    let permitted = permitted_subjects(corpus, args)?;
+    let gate = attestation_gate(corpus, args)?;
 
     let mut left_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
     let mut right_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
-    let mut excluded = 0usize;
+    let mut excluded = Excluded::default();
     for row in &rows {
         let on_left = matches_selector(row, left);
         let on_right = matches_selector(row, right);
         if !on_left && !on_right {
             continue;
         }
-        if let Some(permitted) = &permitted {
-            if !permitted.contains(&row_subject_id(row, &dimensions)?) {
-                excluded += 1;
+        if let Some(gate) = &gate {
+            if !excluded.admits(gate, row_subject_id(row, &dimensions)?) {
                 continue;
             }
         }
@@ -241,10 +281,12 @@ pub fn overlap(
             right_classes.entry(key).or_default().push(row);
         }
     }
-    if excluded > 0 {
+    if excluded.rows > 0 {
         eprintln!(
-            "note: {excluded} rows excluded by --require {}",
-            args.require.as_deref().unwrap_or_default()
+            "note: {} rows excluded by --require {}{}",
+            excluded.rows,
+            args.require.as_deref().unwrap_or_default(),
+            excluded.blocked_note()
         );
     }
 

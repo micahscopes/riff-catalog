@@ -312,55 +312,64 @@ fn records_do_not_change_digest_rows() {
     assert_eq!(root_before, root_after);
 }
 
-/// `attest add` takes the predicate's definition and the basis, and the query
-/// gate counts an attestation only on a basis the querier accepts.
-#[test]
-fn attest_and_gate_through_the_command_line() {
-    use std::process::Command;
+/// A corpus of two toy units, `f` and `g`, driven through the `riffcat-core`
+/// program as a user would.
+struct Cli {
+    _scratch: Scratch,
+    corpus: PathBuf,
+}
 
-    let scratch = Scratch::new("cli");
-    let units = scratch.0.join("units.jsonl");
-    std::fs::write(
-        &units,
-        write_units(&[unit("f", &["add", "mul"]), unit("g", &["mul"])]),
-    )
-    .unwrap();
-    let declaration_file = scratch.0.join("declaration.json");
-    std::fs::write(
-        &declaration_file,
-        serde_json::to_string(&declaration()).unwrap(),
-    )
-    .unwrap();
-    let corpus = scratch.0.join("corpus");
+impl Cli {
+    fn new(tag: &str) -> Self {
+        let scratch = Scratch::new(tag);
+        let units = scratch.0.join("units.jsonl");
+        std::fs::write(
+            &units,
+            write_units(&[unit("f", &["add", "mul"]), unit("g", &["mul"])]),
+        )
+        .unwrap();
+        let declaration_file = scratch.0.join("declaration.json");
+        std::fs::write(
+            &declaration_file,
+            serde_json::to_string(&declaration()).unwrap(),
+        )
+        .unwrap();
+        let corpus = scratch.0.join("corpus");
+        let cli = Self {
+            _scratch: scratch,
+            corpus,
+        };
+        cli.ok(&[
+            "add",
+            "--declaration",
+            declaration_file.to_str().unwrap(),
+            "--world",
+            "w",
+            units.to_str().unwrap(),
+        ]);
+        cli
+    }
 
-    let run = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_riffcat-core"))
+    fn run(&self, args: &[&str]) -> (bool, String) {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_riffcat-core"))
             .arg("--corpus")
-            .arg(&corpus)
+            .arg(&self.corpus)
             .args(args)
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         (output.status.success(), text)
-    };
-    let ok = |args: &[&str]| {
-        let (success, text) = run(args);
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let (success, text) = self.run(args);
         assert!(success, "riffcat-core {args:?} failed:\n{text}");
         text
-    };
-    ok(&[
-        "add",
-        "--declaration",
-        declaration_file.to_str().unwrap(),
-        "--world",
-        "w",
-        units.to_str().unwrap(),
-    ]);
+    }
 
-    // The definition and the basis are required, and the basis has a vocabulary.
-    let definition = "ab".repeat(32);
-    let attest = |extra: &[&str]| {
+    /// `attest add` about `f` with the property `verified`.
+    fn attest_f(&self, extra: &[&str]) -> (bool, String) {
         let mut args = vec![
             "attest",
             "add",
@@ -372,16 +381,11 @@ fn attest_and_gate_through_the_command_line() {
             "verified",
         ];
         args.extend_from_slice(extra);
-        run(&args)
-    };
-    assert!(!attest(&["--basis", "test"]).0, "no definition");
-    assert!(!attest(&["--definition", &definition]).0, "no basis");
-    let (success, text) = attest(&["--definition", &definition, "--basis", "magic"]);
-    assert!(!success && text.contains("unknown basis"), "{text}");
-    let (success, text) = attest(&["--definition", &definition, "--basis", "test"]);
-    assert!(success && text.contains("on basis test"), "{text}");
+        self.run(&args)
+    }
 
-    let bucket = |extra: &[&str]| {
+    /// `bucket --require verified` over the two units.
+    fn bucket(&self, extra: &[&str]) -> String {
         let mut args = vec![
             "bucket",
             "--unit",
@@ -392,24 +396,110 @@ fn attest_and_gate_through_the_command_line() {
             "verified",
         ];
         args.extend_from_slice(extra);
-        ok(&args)
-    };
-    let both = bucket(&[]);
+        self.ok(&args)
+    }
+}
+
+/// `attest add` takes the predicate's definition and the basis, and the query
+/// gate counts an attestation only on a basis the querier accepts.
+#[test]
+fn attest_and_gate_through_the_command_line() {
+    let cli = Cli::new("cli");
+
+    // The definition and the basis are required, and the basis has a vocabulary.
+    let definition = "ab".repeat(32);
+    assert!(!cli.attest_f(&["--basis", "test"]).0, "no definition");
+    assert!(!cli.attest_f(&["--definition", &definition]).0, "no basis");
+    let (success, text) = cli.attest_f(&["--definition", &definition, "--basis", "magic"]);
+    assert!(!success && text.contains("unknown basis"), "{text}");
+    let (success, text) = cli.attest_f(&["--definition", &definition, "--basis", "test"]);
+    assert!(success && text.contains("on basis test"), "{text}");
+
+    let both = cli.bucket(&[]);
     assert!(
         both.contains("1 toy-fn graphs") && both.contains("1 rows excluded"),
         "{both}"
     );
-    let tested = bucket(&["--basis", "test,run"]);
+    let tested = cli.bucket(&["--basis", "test,run"]);
     assert!(tested.contains("1 toy-fn graphs"), "{tested}");
-    let proved = bucket(&["--basis", "proof"]);
+    let proved = cli.bucket(&["--basis", "proof"]);
     assert!(
         proved.contains("0 toy-fn graphs") && proved.contains("2 rows excluded"),
         "{proved}"
     );
 
-    let listed = ok(&["attest", "list"]);
+    let listed = cli.ok(&["attest", "list"]);
     assert!(
         listed.contains("carries `verified` holds test unconditional, all inputs"),
         "{listed}"
+    );
+}
+
+/// L6 at the tool: a check that refutes the holding record, or a refuting
+/// record beside it, takes the row out of `bucket --require`, and the output
+/// says when a refuting record is the reason. Catches a tool gate that does
+/// not load checks, and one that counts a holding record beside a refuting
+/// one.
+#[test]
+fn a_refuting_record_or_check_excludes_the_row_at_the_tool() {
+    let cli = Cli::new("refuted");
+    let definition = "ab".repeat(32);
+    let (success, text) = cli.attest_f(&["--definition", &definition, "--basis", "proof"]);
+    assert!(success, "{text}");
+
+    // f is attested and g is not.
+    let before = cli.bucket(&[]);
+    assert!(
+        before.contains("1 toy-fn graphs") && before.contains("1 rows excluded"),
+        "{before}"
+    );
+    assert!(!before.contains("blocked"), "{before}");
+
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let holding = corpus.attestations().unwrap().remove(0);
+    let witness = Witness::new("note", []).unwrap();
+
+    // A refuting check on the holding record: it no longer counts, so f is
+    // unattested like g. Taking the check away restores f (the check is what
+    // changed the answer).
+    let check = Check::new(
+        CheckTarget::Attestation,
+        holding.attestation_id(),
+        "rerun",
+        Verdict::Refuted,
+        witness,
+    )
+    .unwrap();
+    corpus.append("checks", &[Record::Check { check }]).unwrap();
+    let checked = cli.bucket(&[]);
+    assert!(
+        checked.contains("0 toy-fn graphs") && checked.contains("2 rows excluded"),
+        "{checked}"
+    );
+    assert!(!checked.contains("blocked"), "{checked}");
+    corpus.replace("checks", &[]).unwrap();
+    assert!(cli.bucket(&[]).contains("1 toy-fn graphs"));
+
+    // A refuting record beside the holding one: f is blocked, and it is said.
+    let mut refuting = holding.clone();
+    refuting.verdict = Verdict::Refuted;
+    refuting.basis = Basis::Test;
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation {
+                attestation: refuting,
+                subject_display: "f".into(),
+            }],
+        )
+        .unwrap();
+    let refuted = cli.bucket(&[]);
+    assert!(
+        refuted.contains("0 toy-fn graphs") && refuted.contains("2 rows excluded"),
+        "{refuted}"
+    );
+    assert!(
+        refuted.contains("1 of them blocked by a refuting record or check"),
+        "{refuted}"
     );
 }

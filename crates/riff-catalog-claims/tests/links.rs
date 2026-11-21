@@ -56,6 +56,26 @@ fn listed(count: u64) -> Scope {
     }
 }
 
+/// The gate on a name alone, with no refuting check.
+fn permits(set: &AttestationSet, property: &str, subject: &Digest, accept: &Acceptance) -> bool {
+    set.permits(
+        &PredicateMatch::named(property),
+        subject,
+        accept,
+        &RefutedTargets::none(),
+    )
+}
+
+/// Every subject the name-only gate permits, with no refuting check.
+fn permitted(set: &AttestationSet, property: &str, accept: &Acceptance) -> BTreeSet<Digest> {
+    set.gate(
+        &PredicateMatch::named(property),
+        accept,
+        &RefutedTargets::none(),
+    )
+    .permitted
+}
+
 fn attestation(subject: &Subject, scope: Scope, verdict: Verdict, basis: Basis) -> Attestation {
     Attestation::new(
         subject.clone(),
@@ -297,23 +317,33 @@ fn gate_refuses_conditional_listed_and_refuted() {
         ..Acceptance::default()
     };
 
-    let all = set_of(&[&conditional, &listed_only, &refuted, &generated]);
-    assert!(!all.permits(property, &id, &default));
-    assert!(all.subjects_with(property, &default).is_empty());
+    let all = set_of(&[&conditional, &listed_only, &generated]);
+    assert!(!permits(&all, property, &id, &default));
+    assert!(permitted(&all, property, &default).is_empty());
 
     // The root alone admits the conditional record, and nothing else.
-    assert!(all.permits(property, &id, &with_root));
-    assert!(set_of(&[&conditional]).permits(property, &id, &with_root));
-    assert!(!set_of(&[&conditional]).permits(property, &id, &default));
+    assert!(permits(&all, property, &id, &with_root));
+    assert!(permits(&set_of(&[&conditional]), property, &id, &with_root));
+    assert!(!permits(&set_of(&[&conditional]), property, &id, &default));
     for other in [&listed_only, &refuted, &generated] {
-        assert!(!set_of(&[other]).permits(property, &id, &with_root));
+        assert!(!permits(&set_of(&[other]), property, &id, &with_root));
     }
 
     // Accepting listed domains admits the listed record.
-    assert!(all.permits(property, &id, &with_listed));
-    assert!(set_of(&[&listed_only]).permits(property, &id, &with_listed));
-    assert!(!set_of(&[&listed_only]).permits(property, &id, &default));
-    assert!(!set_of(&[&conditional]).permits(property, &id, &with_listed));
+    assert!(permits(&all, property, &id, &with_listed));
+    assert!(permits(
+        &set_of(&[&listed_only]),
+        property,
+        &id,
+        &with_listed
+    ));
+    assert!(!permits(&set_of(&[&listed_only]), property, &id, &default));
+    assert!(!permits(
+        &set_of(&[&conditional]),
+        property,
+        &id,
+        &with_listed
+    ));
 
     // A conditional record over a listed domain needs both acceptances.
     let both = attestation(
@@ -329,20 +359,27 @@ fn gate_refuses_conditional_listed_and_refuted() {
         Basis::Proof,
     );
     let one = set_of(&[&both]);
-    assert!(!one.permits(property, &id, &with_root));
-    assert!(!one.permits(property, &id, &with_listed));
+    assert!(!permits(&one, property, &id, &with_root));
+    assert!(!permits(&one, property, &id, &with_listed));
     let everything = Acceptance {
         assumed_roots: [root].into(),
         listed_domains: true,
         ..Acceptance::default()
     };
-    assert!(one.permits(property, &id, &everything));
+    assert!(permits(&one, property, &id, &everything));
 
     // A refuted record never permits, whatever the reader accepts.
     let refuted_only = set_of(&[&refuted]);
-    assert!(!refuted_only.permits(property, &id, &everything));
-    assert!(!refuted_only.permits(property, &id, &default));
-    assert!(refuted_only.subjects_with(property, &everything).is_empty());
+    assert!(!permits(&refuted_only, property, &id, &everything));
+    assert!(!permits(&refuted_only, property, &id, &default));
+    assert!(permitted(&refuted_only, property, &everything).is_empty());
+
+    // Beside every holding record it blocks them all (a holding record does not
+    // outvote it), whatever the reader accepts.
+    let outvoted = set_of(&[&conditional, &listed_only, &generated, &both, &refuted]);
+    assert!(!permits(&outvoted, property, &id, &everything));
+    assert!(!permits(&outvoted, property, &id, &default));
+    assert!(permitted(&outvoted, property, &everything).is_empty());
 }
 
 #[test]
@@ -361,11 +398,12 @@ fn gate_filters_by_basis() {
         ..Acceptance::default()
     };
     let property = "equivm/spec-run-obs";
-    assert!(!set.permits(property, &id, &only(Basis::Proof)));
-    assert!(set.permits(property, &id, &only(Basis::Test)));
-    assert!(set.permits(property, &id, &Acceptance::default()));
+    assert!(!permits(&set, property, &id, &only(Basis::Proof)));
+    assert!(permits(&set, property, &id, &only(Basis::Test)));
+    assert!(permits(&set, property, &id, &Acceptance::default()));
     assert!(
-        !set.permits(
+        !permits(
+            &set,
             property,
             &id,
             &Acceptance {
@@ -375,6 +413,244 @@ fn gate_filters_by_basis() {
         ),
         "no accepted basis, nothing permitted"
     );
+}
+
+fn attestations(records: &[&Attestation]) -> AttestationSet {
+    let mut set = AttestationSet::new();
+    for record in records {
+        set.insert((*record).clone());
+    }
+    set
+}
+
+fn check_of(kind: CheckTarget, target: Digest, verdict: Verdict) -> Check {
+    Check::new(kind, target, "riffcat-runner/rerun", verdict, witness()).unwrap()
+}
+
+/// L6, situation A: a refuting record about the same subject and property is
+/// not outvoted by a holding one. Catches a gate that permits as soon as one
+/// accepted record holds, and one that lets the reader's acceptance decide
+/// which refutations count.
+#[test]
+fn a_refuting_record_blocks_a_holding_one() {
+    let subject = content("stele-spec/1", 2);
+    let id = subject.subject_id();
+    let holding = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+    );
+    let refuting = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Refuted,
+        Basis::Test,
+    );
+    let wanted = PredicateMatch::named("equivm/spec-run-obs");
+    let none = RefutedTargets::none();
+    let default = Acceptance::default();
+
+    // The holding record alone permits; beside the refuting one it does not,
+    // and the gate says the subject is blocked, not merely unattested.
+    assert!(attestations(&[&holding]).permits(&wanted, &id, &default, &none));
+    let both = attestations(&[&holding, &refuting]);
+    assert!(!both.permits(&wanted, &id, &default, &none));
+    assert_eq!(
+        both.support_for(&wanted, &id, &default, &none),
+        Support::Refuted(refuting.attestation_id())
+    );
+    let gate = both.gate(&wanted, &default, &none);
+    assert!(gate.permitted.is_empty());
+    assert_eq!(gate.blocked, [id].into());
+    assert!(
+        attestations(&[&holding])
+            .gate(&wanted, &default, &none)
+            .blocked
+            .is_empty()
+    );
+
+    // A refutation blocks whatever the reader counts as support: a basis the
+    // reader does not count, and a scope the reader has not accepted.
+    let proof_only = Acceptance {
+        bases: [Basis::Proof].into(),
+        ..Acceptance::default()
+    };
+    assert!(!both.permits(&wanted, &id, &proof_only, &none));
+    let root = set_root([digest(0x41)]);
+    let conditional = Scope {
+        assumptions: Some(root),
+        domain: Domain::All,
+    };
+    for scope in [conditional, listed(3)] {
+        let elsewhere = attestation(&subject, scope, Verdict::Refuted, Basis::Test);
+        assert!(!attestations(&[&holding, &elsewhere]).permits(&wanted, &id, &default, &none));
+    }
+
+    // It blocks only its own subject and its own property.
+    let other_subject = attestation(
+        &content("stele-spec/1", 3),
+        Scope::unconditional(),
+        Verdict::Refuted,
+        Basis::Test,
+    );
+    let mut other_property = refuting.clone();
+    other_property.property = Predicate::new("equivm/other", digest(0x60)).unwrap();
+    for unrelated in [&other_subject, &other_property] {
+        assert!(attestations(&[&holding, unrelated]).permits(&wanted, &id, &default, &none));
+    }
+}
+
+/// L6, situation B: a check that refutes an attestation removes it from the
+/// evidence. Catches a gate that never reads checks, one that lets any check
+/// remove a record, one that ignores the check's target kind, and one that
+/// applies the removal only to holding records.
+#[test]
+fn a_refuting_check_removes_the_record_it_points_at() {
+    let subject = content("stele-spec/1", 2);
+    let id = subject.subject_id();
+    let by_proof = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+    );
+    let by_test = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Test,
+    );
+    let refuting = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Refuted,
+        Basis::Test,
+    );
+    let wanted = PredicateMatch::named("equivm/spec-run-obs");
+    let default = Acceptance::default();
+    let none = RefutedTargets::none();
+    let after = |kind: CheckTarget, target: Digest, verdict: Verdict| {
+        RefutedTargets::from_checks(&[check_of(kind, target, verdict)])
+    };
+    let proof_id = by_proof.attestation_id();
+
+    // Without the check the proof record permits; with a refuting check on it,
+    // nothing is left, and the subject is unattested rather than blocked.
+    let alone = attestations(&[&by_proof]);
+    assert!(alone.permits(&wanted, &id, &default, &none));
+    let refuted = after(CheckTarget::Attestation, proof_id, Verdict::Refuted);
+    assert!(!alone.permits(&wanted, &id, &default, &refuted));
+    assert_eq!(
+        alone.support_for(&wanted, &id, &default, &refuted),
+        Support::Unsupported
+    );
+    let gate = alone.gate(&wanted, &default, &refuted);
+    assert!(gate.permitted.is_empty() && gate.blocked.is_empty());
+
+    // It removes that record only: another holding record still stands.
+    assert!(attestations(&[&by_proof, &by_test]).permits(&wanted, &id, &default, &refuted));
+
+    // A confirming check, a check of another kind, and a check of another
+    // record change nothing.
+    for unchanged in [
+        after(CheckTarget::Attestation, proof_id, Verdict::Holds),
+        after(CheckTarget::Link, proof_id, Verdict::Refuted),
+        after(
+            CheckTarget::Attestation,
+            by_test.attestation_id(),
+            Verdict::Refuted,
+        ),
+    ] {
+        assert!(alone.permits(&wanted, &id, &default, &unchanged));
+    }
+
+    // A refuting record that a refuting check points at no longer blocks.
+    let with_refuting = attestations(&[&by_proof, &refuting]);
+    assert!(!with_refuting.permits(&wanted, &id, &default, &none));
+    let refutation_refuted = after(
+        CheckTarget::Attestation,
+        refuting.attestation_id(),
+        Verdict::Refuted,
+    );
+    assert!(with_refuting.permits(&wanted, &id, &default, &refutation_refuted));
+}
+
+/// A predicate with another definition is another record: pinning the
+/// definition selects the records under it, for support and for refutation.
+/// Catches a matcher that compares names only, and a refutation compared on
+/// the name while support is compared on the definition.
+#[test]
+fn the_gate_can_pin_a_definition() {
+    let subject = content("stele-spec/1", 2);
+    let id = subject.subject_id();
+    let (old, new) = (digest(0x60), digest(0x61));
+    let under = |definition: Digest, verdict: Verdict| {
+        let mut record = attestation(&subject, Scope::unconditional(), verdict, Basis::Proof);
+        record.property = Predicate::new("equivm/spec-run-obs", definition).unwrap();
+        record
+    };
+    let name = || PredicateMatch::named("equivm/spec-run-obs");
+    let default = Acceptance::default();
+    let none = RefutedTargets::none();
+
+    // A record under the old definition supports the name, not the new one.
+    let old_holds = attestations(&[&under(old, Verdict::Holds)]);
+    assert!(old_holds.permits(&name(), &id, &default, &none));
+    assert!(old_holds.permits(&name().defined_as(old), &id, &default, &none));
+    assert!(!old_holds.permits(&name().defined_as(new), &id, &default, &none));
+
+    // A refutation under the new definition blocks the name and the new
+    // definition, and leaves a holding record under the old one alone.
+    let mixed = attestations(&[&under(old, Verdict::Holds), &under(new, Verdict::Refuted)]);
+    assert!(!mixed.permits(&name(), &id, &default, &none));
+    assert!(!mixed.permits(&name().defined_as(new), &id, &default, &none));
+    assert!(mixed.permits(&name().defined_as(old), &id, &default, &none));
+    assert!(
+        mixed
+            .gate(&name().defined_as(old), &default, &none)
+            .blocked
+            .is_empty()
+    );
+}
+
+/// The rule that gates attestations also reads links, which is how a status
+/// reports on them (a refuted link is a divergence; a holding one is
+/// support). Catches a rule that is written for attestations only.
+#[test]
+fn the_same_rule_reads_links() {
+    let (a, b) = (content("evm-runtime/1", 1), content("stele-spec/1", 2));
+    let holds = link(&a, &b);
+    let mut refuted = link(&a, &b);
+    refuted.verdict = Verdict::Refuted;
+    refuted.basis = Basis::Test;
+    let wanted = PredicateMatch::named("solcore-bridges/linked-scalar");
+    let rule = |links: &[&Link], refuted: &RefutedTargets| {
+        support(
+            links.iter().map(|link| link.evidence()),
+            &wanted,
+            &Acceptance::default(),
+            refuted,
+        )
+    };
+    let none = RefutedTargets::none();
+    assert_eq!(rule(&[&holds], &none), Support::Supported);
+    assert_eq!(
+        rule(&[&holds, &refuted], &none),
+        Support::Refuted(refuted.link_id())
+    );
+    let check_on = |link: &Link| {
+        RefutedTargets::from_checks(&[check_of(
+            CheckTarget::Link,
+            link.link_id(),
+            Verdict::Refuted,
+        )])
+    };
+    assert_eq!(
+        rule(&[&holds, &refuted], &check_on(&refuted)),
+        Support::Supported
+    );
+    assert_eq!(rule(&[&holds], &check_on(&holds)), Support::Unsupported);
 }
 
 #[test]

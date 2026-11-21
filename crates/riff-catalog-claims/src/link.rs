@@ -6,9 +6,11 @@ use riff_catalog_core::Digest;
 use riff_catalog_core::meta::MetaRecord;
 
 use crate::CLAIMS_SCHEMA_VERSION;
+use crate::check::CheckTarget;
 use crate::claim::Witness;
 use crate::scope::{Basis, Predicate, Scope, Verdict};
 use crate::subject::Subject;
+use crate::support::Evidence;
 
 /// `left` is related to `right` by `relation`, within `scope`, on `basis`.
 ///
@@ -58,6 +60,20 @@ impl Link {
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
         self
+    }
+
+    /// What the support rule reads of this link, for a reader that reports on
+    /// links (a status). The rule reads the link's relation as its predicate.
+    /// No query gate calls this: links never filter (invariant L2).
+    pub fn evidence(&self) -> Evidence<'_> {
+        Evidence {
+            kind: CheckTarget::Link,
+            id: self.link_id(),
+            predicate: &self.relation,
+            scope: &self.scope,
+            verdict: self.verdict,
+            basis: self.basis,
+        }
     }
 
     /// `meta("riffcat.link") u32(version) predicate(relation) digest(left id)
