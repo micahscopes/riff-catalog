@@ -64,7 +64,7 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 BLAKE3 self-KATs: PASS (all baked vectors)
 
 lockstep: 1059 checks PASS, 0 FAIL
-claims: 12 checks PASS, 0 FAIL
+claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
@@ -205,10 +205,12 @@ digests means the encoding changed; `crates/riff-catalog-core/tests/golden.rs` s
 requires a `SCHEMA_VERSION` bump, which `Riffcat/Policy.lean` must follow.
 
 The script also runs `cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
-`lean/golden/claims-vectors.json`: 12 records of the claims crate, each as Rust writes it to JSON, with the id
+`lean/golden/claims-vectors.json`: 13 records of the claims crate, each as Rust writes it to JSON, with the id
 Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `Main.lean` decodes each
-record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 5 links, 2
-attestations, 1 check and 1 claim; the claim vector also carries the id of the same claim without assumptions,
+record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 6 links, 2
+attestations, 1 check and 1 claim; one link (`link_encoding_edge_cases`) holds what the others do not reach: a
+joint address, a media name of 2-byte and 3-byte characters, an empty witness payload, and a seed and a count above
+2^32; the claim vector also carries the id of the same claim without assumptions,
 and both are compared in its one check. A note is not part of any id; the `note` field in the vectors is read by
 nobody. An ordinary test, `committed_claims_vectors_are_current`, fails when the committed file differs from what
 the code produces. After a change to an id layout, regenerate the file, run the check, and bump

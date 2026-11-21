@@ -94,9 +94,13 @@ fn link_vector(name: &str, link: Link) -> Value {
     )
 }
 
-/// The twelve vectors: three subjects, five links, two attestations, one check
+/// The thirteen vectors: three subjects, six links, two attestations, one check
 /// and one claim. Between them every basis, both verdicts, both assumption
-/// states, every domain and every subject kind occur at least once.
+/// states, every domain and every subject kind occur at least once. One link
+/// holds the edge cases of the encoding that the others do not reach: an address
+/// that is a joint digest, a media name with characters of two and three bytes
+/// (so a count of characters and a count of bytes differ), an empty witness
+/// payload, and a seed and a count above 2^32 (so a 32-bit write would differ).
 fn vectors() -> Value {
     let a = content(ContentAlgorithm::Sha256, "evm-runtime/1", 0x11);
     let b = content(ContentAlgorithm::Sha256, "stele-spec/1", 0x12);
@@ -150,6 +154,25 @@ fn vectors() -> Value {
         &Subject::Address(address(0x20)),
         assumptions(),
         Basis::ProofWithEvaluation,
+    );
+    let edge_cases = Link::new(
+        relation("solcore-bridges/edge-cases"),
+        Subject::Address(FacetAddress::joint(
+            Facet::names_blind(digest(0xe0)),
+            digest(0x24),
+        )),
+        content(ContentAlgorithm::Blake3, "bytecode/ü-変換/1", 0x14),
+        Scope {
+            assumptions: None,
+            domain: Domain::Generated {
+                generator: digest(0x56),
+                seed: u64::MAX - 1,
+                count: (1 << 40) + 7,
+            },
+        },
+        Verdict::Holds,
+        Basis::Test,
+        witness("rerun/1", &[]),
     );
     let check = Check::new(
         CheckTarget::Link,
@@ -228,6 +251,7 @@ fn vectors() -> Value {
                     Basis::Test,
                 ),
             ),
+            link_vector("link_encoding_edge_cases", edge_cases),
             link_vector(
                 "link_refuted",
                 link(
@@ -304,9 +328,13 @@ fn the_vectors_cover_every_basis_domain_and_subject_kind() {
         "\"content\"",
         "\"sha256\"",
         "\"blake3\"",
+        "\"joint\"",
+        "18446744073709551614",
+        "変",
+        "\"payload\": []",
     ] {
         assert!(text.contains(needle), "no vector mentions {needle}");
     }
     let count = vectors()["vectors"].as_array().unwrap().len();
-    assert_eq!(count, 12);
+    assert_eq!(count, 13);
 }

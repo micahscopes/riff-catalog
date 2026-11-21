@@ -280,7 +280,7 @@ commands above to your own tool with `#[command(flatten)]`.
 ## Checked twice
 
 The hashing is written a second time in Lean, and both versions must produce the same bytes on a set of test
-graphs. The ids of the claims records are checked the same way, on 12 records. See [`lean/`](lean/README.md).
+graphs. The ids of the claims records are checked the same way, on 13 records. See [`lean/`](lean/README.md).
 
 ```sh
 cargo test --workspace

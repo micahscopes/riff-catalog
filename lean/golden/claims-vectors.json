@@ -262,6 +262,58 @@
       }
     },
     {
+      "id": "265a998af3ca313f2d5a3b7f65f5f33be4af4145192363413b0e511dfe7beb25",
+      "kind": "link",
+      "name": "link_encoding_edge_cases",
+      "record": {
+        "basis": "test",
+        "left": {
+          "address": {
+            "facet": {
+              "dimensions": [
+                "structure",
+                "constants",
+                "types",
+                "trace_events"
+              ],
+              "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+            },
+            "value": {
+              "joint": "2424242424242424242424242424242424242424242424242424242424242424"
+            }
+          }
+        },
+        "note": null,
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "solcore-bridges/edge-cases"
+        },
+        "right": {
+          "content": {
+            "algorithm": "blake3",
+            "digest": "1414141414141414141414141414141414141414141414141414141414141414",
+            "media": "bytecode/ü-変換/1"
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": {
+            "generated": {
+              "count": 1099511627783,
+              "generator": "5656565656565656565656565656565656565656565656565656565656565656",
+              "seed": 18446744073709551614
+            }
+          }
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "rerun/1",
+          "payload": []
+        }
+      }
+    },
+    {
       "id": "0020372ebd087ef08edb1a81caa8b32b6a76f14d8acb6cab0f03075b4a0edca9",
       "kind": "link",
       "name": "link_refuted",
