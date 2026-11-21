@@ -215,7 +215,8 @@ Attestations and links also say how far they reach:
   of the old ones: `--require NAME` takes every definition of the name, and `--definition DIGEST` takes only the
   records under that one, for support and for refutation alike;
 - the scope: an optional root of the assumptions the statement depends on, and the inputs it covers (every input, a
-  listed set with its root and size, or inputs drawn by a generator with its seed and count);
+  listed set with its root and size, or inputs drawn by a generator with its seed and count; a set of no inputs is
+  refused when the record is read);
 - the basis: `proof`, `proof_with_evaluation` (a proof that relies on compiled evaluation), `test` or `run`;
 - the verdict: `holds` or `refuted`.
 
@@ -260,7 +261,8 @@ programs through the library, for example `corpus.append("links", &[Record::Link
 
 Every record carries `schema_version` 3. A corpus that holds a claim, attestation, link or check of another version
 still answers digest queries, but the commands that read those records stop with the file and line and the advice to
-re-assert them from the evidence: an older record has no scope, so it is not read as unconditional.
+re-assert them from the evidence: an older record has no scope, so it is not read as unconditional. A record with a
+field its type does not have is refused in the same way, instead of being read without that field.
 
 ## Use it from Rust
 
