@@ -16,6 +16,8 @@ The first run builds for a few minutes. A passing run ends with:
 
 ```
 lockstep: 1059 checks PASS, 0 FAIL
+claims: 12 checks PASS, 0 FAIL
+ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
 ## What it checks
@@ -29,9 +31,28 @@ lockstep: 1059 checks PASS, 0 FAIL
 
 All of it must match the Rust output byte for byte. The Rust output is the file `golden/vectors.json`.
 
+## The ids of claims records
+
+`Riffcat/Claims.lean` computes the ids of the records in `riff-catalog-claims` (claims schema 3): subjects, links,
+attestations, checks and claims. The `claims:` line above compares 12 of them with the Rust ids in
+`golden/claims-vectors.json`. Each vector is one record as Rust writes it to JSON, so the check also reads the
+JSON form. The vectors cover both kinds of subject and both hash functions, every basis and verdict, records with
+and without assumptions, and every kind of input set. Only identity is ported: a note is not part of an id, and a
+changed note leaves its check passing.
+
+The file is written by an ignored Rust test, and an ordinary test checks that it is current:
+
+```sh
+cargo test -p riff-catalog-claims --test lean_vectors -- --ignored   # after changing an id layout
+cargo test -p riff-catalog-claims --test lean_vectors                # the file is what the code produces
+```
+
+`scripts/regen-vectors.sh` regenerates both golden files. It is evidence about those 12 records, not a proof that
+the layouts agree for every record.
+
 ## What it does not show
 
-- It is evidence about those 12 graphs only. They are small: at most five nodes.
+- It is evidence about those 12 graphs, and the 12 claims records, only. They are small: at most five nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is
   regenerated, and then this check says whether Lean agrees with the new values:

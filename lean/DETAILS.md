@@ -56,17 +56,20 @@ lake build       # builds the library: every module under Riffcat/, including th
 lake exe check   # runs the comparison
 ```
 
-Run `lake exe check` from `lean/`: it reads `golden/vectors.json` relative to the current directory.
+Run `lake exe check` from `lean/`: it reads `golden/vectors.json` and `golden/claims-vectors.json` relative to the
+current directory.
 It prints the failing comparisons and exits with status 1 if any fails. A passing run ends with:
 
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
 lockstep: 1059 checks PASS, 0 FAIL
+claims: 12 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-1059 is the count on this tree. It changes when the test graphs or the comparisons change.
+1059 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
+its own count, so it does not move the lockstep one.
 
 ## What the check covers
 
@@ -126,7 +129,8 @@ reproducing the Rust emission order.
 
 Not compared: the final colour of each component member, which Rust reports for debugging and Lean does not
 keep. Also not compared, and with no Lean counterpart: units and JSON reading and writing, recipe
-declarations, indexes, set roots, claims, and `ArtifactRef` URIs.
+declarations, indexes, set roots, and `ArtifactRef` URIs. Of the claims crate only the ids are ported, see
+below.
 
 ## Laws
 
@@ -200,6 +204,17 @@ After a change to the Rust digest code, regenerate the file and run the check. A
 digests means the encoding changed; `crates/riff-catalog-core/tests/golden.rs` states that this
 requires a `SCHEMA_VERSION` bump, which `Riffcat/Policy.lean` must follow.
 
+The script also runs `cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
+`lean/golden/claims-vectors.json`: 12 records of the claims crate, each as Rust writes it to JSON, with the id
+Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `Main.lean` decodes each
+record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 5 links, 2
+attestations, 1 check and 1 claim; the claim vector also carries the id of the same claim without assumptions,
+and both are compared in its one check. A note is not part of any id; the `note` field in the vectors is read by
+nobody. An ordinary test, `committed_claims_vectors_are_current`, fails when the committed file differs from what
+the code produces. After a change to an id layout, regenerate the file, run the check, and bump
+`CLAIMS_SCHEMA_VERSION` in both `crates/riff-catalog-claims/src/lib.rs` and `Riffcat/Claims.lean`. A change to
+the core `SCHEMA_VERSION` changes every claims id too, because each starts with the core header.
+
 ## Modules
 
 Rust paths are relative to `crates/riff-catalog-core/src/` unless they start with `crates/`.
@@ -219,10 +234,11 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Hash/GraphDigest.lean` | `hash/graph_digest.rs` (step 3) |
 | `Riffcat/Hash/Acyclic.lean` | `hash/acyclic.rs` |
 | `Riffcat/Reference.lean` | `reference.rs`; parts of `hash/mod.rs` |
+| `Riffcat/Claims.lean` | `crates/riff-catalog-claims/src/{subject,scope,link,check,attest,claim}.rs`: the id functions only |
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
 | `Riffcat/Hash/Blake3Test.lean` | none |
 | `Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean` | none |
-| `Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs` |
+| `Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_vectors.rs` |
 | `Riffcat.lean` | none |
 
 Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `unit.rs`, `error.rs`,
@@ -237,15 +253,21 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
 - `Hash/Blake3.lean` is unkeyed 32-byte BLAKE3 only. `Hash/Blake3Test.lean` holds the 8 baked
   values (input lengths 0, 1, 64, 1023, 1024, 1025, 2048, 2049).
 - `Main.lean` is the check program and contains its own small JSON reader.
+- `Claims.lean` ports the identity of a record, not the record's other behavior: the gate, the closure, the
+  loaders and the JSON form are not ported, and the display-only fields are left out.
 - The check uses `Main`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
-  `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Hash/Blake3` and `Hash/Blake3Test`.
+  `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Hash/Blake3` and `Hash/Blake3Test`.
 - `Hash/Acyclic.lean` has a cycle check. No module imports it and the check does not use it;
   `lake build` compiles it because the library includes every module under `Riffcat/`.
 - `Laws.lean` and `Laws/Sorting.lean` are imported by `Riffcat.lean`, not by the check.
 
 ## Limits
 
-- Byte equality on the test graphs is evidence about those graphs only.
+- Byte equality on the test graphs is evidence about those graphs only. The claims ids are checked on 12
+  records, which reach every branch of the layouts (including the conditional claim, through the extra id) but
+  are not a proof for all records. A basis or verdict string that no vector uses would go unchecked; the
+  vectors use all four bases and both verdicts. The check vector points at a link, so the spellings `claim` and
+  `attestation` of a check target are not exercised in Lean.
 - The check compares Lean with the committed `vectors.json`, not with a running Rust engine. It
   does not read the file's `schema_version` or `magic` entries. The other half is a Rust test,
   `the_committed_lean_vectors_are_what_the_engine_produces` in
