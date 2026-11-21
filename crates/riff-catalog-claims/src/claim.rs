@@ -31,6 +31,7 @@ impl Relation {
 /// equally valid-looking witness; that is the point of the wrong-witness
 /// demo). Semantics belong to `kind`'s auditor; never validated here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Witness {
     pub kind: Name,
     pub payload: Vec<(String, String)>,
@@ -68,7 +69,13 @@ impl Witness {
 /// *modulo* that set (e.g. cross-optimization equivalence modulo
 /// no-overflow). A conditional claim never merges unless the querier
 /// explicitly accepts its root — see [`ClaimSet::closure_for_facet_assuming`].
+///
+/// A claim line with a field this type does not have is refused, not read
+/// without it: a producer that wrote a scope or a verdict onto a claim would
+/// otherwise get an unconditional merge, because the claim has nowhere to keep
+/// them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Claim {
     pub schema_version: u32,
     pub relation: Relation,

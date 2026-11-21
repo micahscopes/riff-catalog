@@ -498,6 +498,28 @@ fn serde_round_trip() {
     bad_domain["domain"]["listed"]["extra"] = 1.into();
     assert!(serde_json::from_value::<Scope>(bad_domain).is_err());
 
+    // The same holds for every record kind and for a witness. A claim has no
+    // scope or verdict: one written onto it is refused, not dropped (a dropped
+    // scope would leave an unconditional equivalence).
+    let mut bad_claim = serde_json::to_value(&cl).unwrap();
+    bad_claim["scope"] = serde_json::to_value(listed(1)).unwrap();
+    assert!(serde_json::from_value::<Claim>(bad_claim).is_err());
+    let mut bad_claim = serde_json::to_value(&cl).unwrap();
+    bad_claim["verdict"] = "refuted".into();
+    assert!(serde_json::from_value::<Claim>(bad_claim).is_err());
+    let mut bad_attestation = serde_json::to_value(&at).unwrap();
+    bad_attestation["extra"] = 1.into();
+    assert!(serde_json::from_value::<Attestation>(bad_attestation).is_err());
+    let mut bad_check = serde_json::to_value(&ch).unwrap();
+    bad_check["extra"] = 1.into();
+    assert!(serde_json::from_value::<Check>(bad_check).is_err());
+    let mut bad_witness = serde_json::to_value(witness()).unwrap();
+    bad_witness["extra"] = 1.into();
+    assert!(serde_json::from_value::<Witness>(bad_witness).is_err());
+    let mut bad_link_witness = value.clone();
+    bad_link_witness["witness"]["extra"] = 1.into();
+    assert!(serde_json::from_value::<Link>(bad_link_witness).is_err());
+
     // A name or algorithm outside the vocabulary is refused too.
     let mut bad_algorithm = serde_json::to_value(&b).unwrap();
     bad_algorithm["content"]["algorithm"] = "md5".into();

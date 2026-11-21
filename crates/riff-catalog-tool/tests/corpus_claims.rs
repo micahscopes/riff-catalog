@@ -156,6 +156,49 @@ fn a_current_claim_line_of_another_version_is_refused_too() {
     assert!(error.contains("schema_version 2"), "{error}");
 }
 
+/// A claim has no scope: a line that carries one is refused with its file and
+/// line, not read as an unconditional equivalence.
+#[test]
+fn a_claim_line_with_an_unknown_field_is_refused() {
+    let scratch = Scratch::new("claim-extra");
+    let directory = scratch.0.join("corpus");
+    std::fs::create_dir_all(&directory).unwrap();
+    let zero = Digest::from_bytes([0; 32]);
+    let facet = Facet::structure_only(zero);
+    let address = FacetAddress::new(facet.clone(), [(Dimension::Structure, zero)].into()).unwrap();
+    let claim = Claim::new(
+        facet,
+        address.clone(),
+        address,
+        Witness::new("note", []).unwrap(),
+        None,
+        None,
+    )
+    .unwrap();
+    let mut line = serde_json::to_value(Record::Claim {
+        claim,
+        left_display: "l".into(),
+        right_display: "r".into(),
+    })
+    .unwrap();
+    let file = directory.join("claims.jsonl");
+
+    // The line as written reads.
+    std::fs::write(&file, line.to_string() + "\n").unwrap();
+    let corpus = Corpus::open(&directory).unwrap();
+    assert_eq!(corpus.claims().unwrap().len(), 1);
+
+    // The same line with a scope on the claim does not.
+    line["claim"]["scope"] = serde_json::json!({
+        "assumptions": null,
+        "domain": {"listed": {"root": "00".repeat(32), "count": 3}},
+    });
+    std::fs::write(&file, line.to_string() + "\n").unwrap();
+    let error = format!("{:#}", corpus.claims().unwrap_err());
+    assert!(error.contains("claims.jsonl:1"), "{error}");
+    assert!(error.contains("scope"), "{error}");
+}
+
 /// L1: claims, attestations, links and checks never reach a unit's digest rows
 /// or the corpus root.
 #[test]
