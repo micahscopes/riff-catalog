@@ -270,11 +270,11 @@ fn conditional_claim_is_distinct_and_gated() {
     assert_eq!(assumed.supporting_claims(&a).len(), 1);
 }
 
-/// Schema v1 records (no `assumptions` field) still load, as unconditional.
+/// A claim carries the current schema version, and its id covers it.
 #[test]
-fn v1_claim_json_loads_as_unconditional() {
+fn claim_carries_schema_version_three() {
     let facet = facet();
-    let modern = Claim::new(
+    let claim = Claim::new(
         facet.clone(),
         address(&facet, 1),
         address(&facet, 2),
@@ -283,62 +283,95 @@ fn v1_claim_json_loads_as_unconditional() {
         None,
     )
     .unwrap();
-    // A v1 line never serialized an `assumptions` key; strip it if present
-    // and pin the version to 1 to reconstruct one.
-    let mut value: serde_json::Value = serde_json::to_value(&modern).unwrap();
-    value.as_object_mut().unwrap().remove("assumptions");
-    value["schema_version"] = 1.into();
-    let v1: Claim = serde_json::from_value(value).unwrap();
-    assert_eq!(v1.assumptions, None);
-    assert_eq!(v1.schema_version, 1);
+    assert_eq!(claim.schema_version, 3);
+    assert_eq!(CLAIMS_SCHEMA_VERSION, 3);
+    let mut older = claim.clone();
+    older.schema_version = 2;
+    assert_ne!(claim.claim_id(), older.claim_id());
 
-    // And an unconditional claim's serialization carries no `assumptions`
-    // key at all — v1 readers round-trip v2-unconditional lines untouched.
-    let json = serde_json::to_string(&modern).unwrap();
+    // An unconditional claim's serialization carries no `assumptions` key.
+    let json = serde_json::to_string(&claim).unwrap();
     assert!(!json.contains("assumptions"));
 }
 
-/// I13 gating direction: unattested artifacts are correctly excluded.
+fn attest(
+    subject: &Subject,
+    property: &str,
+    scope: Scope,
+    verdict: Verdict,
+    basis: Basis,
+) -> Attestation {
+    Attestation::new(
+        subject.clone(),
+        Predicate::new(property, digest(0x70)).unwrap(),
+        scope,
+        verdict,
+        basis,
+        Witness::new(
+            "lean-proof",
+            [("theorem".to_string(), "total_f".to_string())],
+        )
+        .unwrap(),
+    )
+}
+
+/// I13 gating direction: unattested subjects are correctly excluded.
 #[test]
 fn attestation_gates_by_property() {
     let facet = facet();
-    let verified = address(&facet, 1);
-    let unverified = address(&facet, 2);
+    let verified = Subject::Address(address(&facet, 1));
+    let unverified = Subject::Address(address(&facet, 2));
 
     let mut set = AttestationSet::new();
-    set.insert(
-        Attestation::new(
-            verified.clone(),
-            "verified-total",
-            Witness::new(
-                "lean-proof",
-                [("theorem".to_string(), "total_f".to_string())],
-            )
-            .unwrap(),
-            None,
-        )
-        .unwrap(),
-    );
+    set.insert(attest(
+        &verified,
+        "verified-total",
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+    ));
 
-    assert!(set.permits("verified-total", &verified.address_digest()));
-    assert!(!set.permits("verified-total", &unverified.address_digest()));
-    assert!(!set.permits("memory-safe", &verified.address_digest()));
+    let accept = Acceptance::default();
+    assert!(set.permits("verified-total", &verified.subject_id(), &accept));
+    assert!(!set.permits("verified-total", &unverified.subject_id(), &accept));
+    assert!(!set.permits("memory-safe", &verified.subject_id(), &accept));
+    assert_eq!(
+        set.subjects_with("verified-total", &accept),
+        [verified.subject_id()].into()
+    );
 }
 
 #[test]
-fn attestation_id_excludes_note() {
+fn attestation_id_excludes_note_and_covers_the_rest() {
     let facet = facet();
-    let make = |note: Option<&str>| {
-        Attestation::new(
-            address(&facet, 1),
+    let subject = Subject::Address(address(&facet, 1));
+    let make = || {
+        attest(
+            &subject,
             "tested",
-            Witness::new("test-vector", []).unwrap(),
-            note.map(String::from),
+            Scope::unconditional(),
+            Verdict::Holds,
+            Basis::Test,
         )
-        .unwrap()
     };
     assert_eq!(
-        make(None).attestation_id(),
-        make(Some("ran in CI")).attestation_id()
+        make().attestation_id(),
+        make().with_note("ran in CI").attestation_id()
     );
+
+    // The predicate's definition is identity: a new definition is a new
+    // property, so an old record does not carry over to it.
+    let mut redefined = make();
+    redefined.property = Predicate::new("tested", digest(0x71)).unwrap();
+    assert_ne!(make().attestation_id(), redefined.attestation_id());
+
+    // So is the witness.
+    let mut other_witness = make();
+    other_witness.witness = Witness::new("test-vector", []).unwrap();
+    assert_ne!(make().attestation_id(), other_witness.attestation_id());
+
+    // The name of the predicate is covered too.
+    let mut renamed = make();
+    renamed.property = Predicate::new("other", digest(0x70)).unwrap();
+    assert_ne!(make().attestation_id(), renamed.attestation_id());
 }

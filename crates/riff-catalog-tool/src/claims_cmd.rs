@@ -6,7 +6,7 @@
 //! structural disagreement; that contradiction surfacing is the point.
 
 use anyhow::{Result, bail};
-use riff_catalog_claims::{Attestation, Claim, Witness};
+use riff_catalog_claims::{Attestation, Basis, Claim, Predicate, Scope, Subject, Verdict, Witness};
 use riff_catalog_core::Digest;
 
 use crate::corpus::{Corpus, DigestRow, Record, matches_selector};
@@ -94,14 +94,32 @@ pub fn claim_add(
     Ok(())
 }
 
-pub fn attest_add(corpus: &Corpus, args: &AssertArgs, subject: &str, property: &str) -> Result<()> {
+/// Attest that a row's graph address has a property: unconditional, about
+/// every input, and holding. Anything narrower or refuting is written by a
+/// producer through the library.
+pub fn attest_add(
+    corpus: &Corpus,
+    args: &AssertArgs,
+    subject: &str,
+    property: &str,
+    definition: Digest,
+    basis: Basis,
+) -> Result<()> {
     let rows = corpus.digest_rows(&args.unit, &args.mode)?;
     let dimensions = parse_facet_dimensions(&args.facet)?;
     let subject_row = resolve_one(&rows, subject, "--subject")?;
     let address = facet_address_of(subject_row, &dimensions)?;
 
     let witness = Witness::new(args.witness_kind.as_str(), args.witness.clone())?;
-    let attestation = Attestation::new(address, property, witness, args.note.clone())?;
+    let mut attestation = Attestation::new(
+        Subject::Address(address),
+        Predicate::new(property, definition)?,
+        Scope::unconditional(),
+        Verdict::Holds,
+        basis,
+        witness,
+    );
+    attestation.note = args.note.clone();
     let attestation_id = attestation.attestation_id();
 
     corpus.append(
@@ -112,7 +130,7 @@ pub fn attest_add(corpus: &Corpus, args: &AssertArgs, subject: &str, property: &
         }],
     )?;
     println!(
-        "attested: {} carries `{property}` at facet {} ({}) — attestation {}",
+        "attested: {} carries `{property}` at facet {} ({}) on basis {basis} — attestation {}",
         subject_row.name,
         args.facet,
         args.mode,
@@ -122,7 +140,7 @@ pub fn attest_add(corpus: &Corpus, args: &AssertArgs, subject: &str, property: &
 }
 
 pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
-    // Only claim/attestation records are listed; skip the large graph payloads.
+    // Only claims-family records are listed; skip the large graph payloads.
     let records = corpus.load_non_graph_records()?;
     let mut any = false;
     for record in &records {
@@ -178,12 +196,60 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                     println!("{}", serde_json::to_string(record)?);
                 } else {
                     println!(
-                        "attestation {}: {} carries `{}` [witness: {}]{}",
+                        "attestation {}: {} carries `{}` {} {} {} [witness: {}]{}",
                         attestation.attestation_id().display_short(),
                         subject_display,
-                        attestation.property,
+                        attestation.property.name,
+                        attestation.verdict,
+                        attestation.basis,
+                        attestation.scope,
                         attestation.witness.kind,
                         attestation
+                            .note
+                            .as_deref()
+                            .map(|note| format!(" — {note}"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
+            Record::Link {
+                link,
+                left_display,
+                right_display,
+            } => {
+                any = true;
+                if json {
+                    println!("{}", serde_json::to_string(record)?);
+                } else {
+                    println!(
+                        "link {}: {} -> {} [{}] {} {} {}{}",
+                        link.link_id().display_short(),
+                        left_display,
+                        right_display,
+                        link.relation.name,
+                        link.verdict,
+                        link.basis,
+                        link.scope,
+                        link.note
+                            .as_deref()
+                            .map(|note| format!(" — {note}"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
+            Record::Check { check } => {
+                any = true;
+                if json {
+                    println!("{}", serde_json::to_string(record)?);
+                } else {
+                    println!(
+                        "check {}: {} {} {} by {}{}",
+                        check.check_id().display_short(),
+                        check.target_kind.as_str(),
+                        check.target.display_short(),
+                        check.verdict,
+                        check.checker,
+                        check
                             .note
                             .as_deref()
                             .map(|note| format!(" — {note}"))
@@ -195,7 +261,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
         }
     }
     if !any && !json {
-        println!("no claims or attestations recorded");
+        println!("no claims, attestations, links or checks recorded");
     }
     Ok(())
 }

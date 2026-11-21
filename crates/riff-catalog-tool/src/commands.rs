@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
-use riff_catalog_core::{RecipeDecl, check_recipe, read_units};
+use riff_catalog_claims::Basis;
+use riff_catalog_core::{Digest, RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
 use crate::queries::QueryArgs;
@@ -163,13 +164,28 @@ pub struct QueryFlags {
     /// Apply recorded claims (union-find merge of classes).
     #[arg(long)]
     pub claims: bool,
-    /// Accept conditional claims whose assumptions root matches (hex,
-    /// repeatable; implies --claims). Unlisted roots never merge.
+    /// Accept conditional claims and attestations whose assumptions root
+    /// matches (hex, repeatable; implies --claims). Unlisted roots never merge
+    /// and never count.
     #[arg(long)]
     pub assume: Vec<String>,
     /// Only include rows attested with this property (gating).
     #[arg(long)]
     pub require: Option<String>,
+    /// With --require: also count attestations about a listed or generated
+    /// set of inputs. By default only those about every input count.
+    #[arg(long)]
+    pub accept_listed: bool,
+    /// With --require: count only attestations on these bases, comma
+    /// separated (proof, proof_with_evaluation, test, run). Default: every basis.
+    #[arg(long, value_delimiter = ',', value_parser = parse_basis)]
+    pub basis: Vec<Basis>,
+}
+
+fn parse_basis(text: &str) -> Result<Basis, String> {
+    Basis::parse(text).ok_or_else(|| {
+        format!("unknown basis `{text}` (expected proof, proof_with_evaluation, test or run)")
+    })
 }
 
 impl QueryFlags {
@@ -181,6 +197,8 @@ impl QueryFlags {
             use_claims: self.claims,
             assume: self.assume,
             require: self.require,
+            accept_listed: self.accept_listed,
+            bases: self.basis,
         }
     }
 }
@@ -205,13 +223,22 @@ pub enum ClaimAction {
 
 #[derive(Subcommand)]
 pub enum AttestAction {
+    /// Record that a row's graph address has a property: unconditional, about
+    /// every input, and holding.
     Add {
         #[arg(long)]
         subject: String,
         #[arg(long)]
         property: String,
+        /// Digest (hex) of the property's definition: a new definition is a
+        /// new property.
+        #[arg(long)]
+        definition: String,
+        /// How it was established: proof, proof_with_evaluation, test or run.
+        #[arg(long, value_parser = parse_basis)]
+        basis: Basis,
         #[command(flatten)]
-        assert: AssertFlags,
+        assert: Box<AssertFlags>,
     },
     List,
 }
@@ -359,8 +386,9 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
             ClaimAction::List => claims_cmd::list(corpus, json),
         },
         CoreCommand::Attest { action } => match action {
-            AttestAction::Add { subject, property, assert } => {
-                claims_cmd::attest_add(corpus, &assert.into_args()?, &subject, &property)
+            AttestAction::Add { subject, property, definition, basis, assert } => {
+                let definition = Digest::from_hex(&definition)?;
+                claims_cmd::attest_add(corpus, &assert.into_args()?, &subject, &property, definition, basis)
             }
             AttestAction::List => claims_cmd::list(corpus, json),
         },

@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
-use riff_catalog_claims::{ClaimSet, FacetClosure};
+use riff_catalog_claims::{Acceptance, AttestationSet, Basis, ClaimSet, FacetClosure, Subject};
 use riff_catalog_core::{Digest, Dimension, Facet};
 
 use crate::corpus::{Corpus, DigestRow, matches_selector};
-use crate::facet::{address_of, facet_for_row, parse_facet_dimensions};
+use crate::facet::{address_of, facet_address_of, facet_for_row, parse_facet_dimensions};
 use crate::table::Table;
 
 pub struct QueryArgs {
@@ -15,10 +15,16 @@ pub struct QueryArgs {
     pub mode: String,
     pub facet: String,
     pub use_claims: bool,
-    /// Assumption roots (hex) the querier accepts: conditional claims merge
-    /// only when their root is listed here. Non-empty implies `use_claims`.
+    /// Assumption roots (hex) the querier accepts: conditional claims merge,
+    /// and conditional attestations count, only when their root is listed
+    /// here. Non-empty implies `use_claims`.
     pub assume: Vec<String>,
     pub require: Option<String>,
+    /// Count attestations about a listed or generated set of inputs, not only
+    /// those about every input.
+    pub accept_listed: bool,
+    /// The bases the gate counts; empty means every basis.
+    pub bases: Vec<Basis>,
 }
 
 impl QueryArgs {
@@ -27,12 +33,17 @@ impl QueryArgs {
     }
 }
 
-/// Build the claims closure for one facet, honoring `--assume` roots.
-fn claims_closure(corpus: &Corpus, facet: &Facet, assume: &[String]) -> Result<FacetClosure> {
-    let assumed_roots = assume
+/// The assumption roots a querier accepts, from their hex.
+fn assumed_roots(assume: &[String]) -> Result<BTreeSet<Digest>> {
+    assume
         .iter()
         .map(|hex| Ok(Digest::from_hex(hex)?))
-        .collect::<Result<BTreeSet<Digest>>>()?;
+        .collect()
+}
+
+/// Build the claims closure for one facet, honoring `--assume` roots.
+fn claims_closure(corpus: &Corpus, facet: &Facet, assume: &[String]) -> Result<FacetClosure> {
+    let assumed_roots = assumed_roots(assume)?;
     let mut set = ClaimSet::new();
     for claim in corpus.claims()? {
         set.insert(claim);
@@ -76,7 +87,7 @@ pub fn bucket(
         None
     };
 
-    let permitted = permitted_addresses(corpus, args)?;
+    let permitted = permitted_subjects(corpus, args)?;
 
     let mut classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
     let mut excluded = 0usize;
@@ -84,7 +95,7 @@ pub fn bucket(
     for row in &rows {
         let address = address_of(row, &dimensions)?;
         if let Some(permitted) = &permitted {
-            if !permitted.contains(&address) {
+            if !permitted.contains(&row_subject_id(row, &dimensions)?) {
                 excluded += 1;
                 continue;
             }
@@ -148,20 +159,41 @@ pub fn bucket(
     Ok(())
 }
 
-/// The attestation gate: addresses carrying `--require`'s property. Shared
-/// by bucket AND overlap — overlap silently bypassing the gate was external
-/// review pass 2's P1.
-fn permitted_addresses(corpus: &Corpus, args: &QueryArgs) -> Result<Option<BTreeSet<Digest>>> {
+/// What the querier is willing to rely on: the `--assume` roots, `--accept-listed`
+/// and `--basis`. Nothing is accepted by default beyond unconditional records
+/// about every input.
+fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
+    let bases = if args.bases.is_empty() {
+        Acceptance::default().bases
+    } else {
+        args.bases.iter().copied().collect()
+    };
+    Ok(Acceptance {
+        assumed_roots: assumed_roots(&args.assume)?,
+        listed_domains: args.accept_listed,
+        bases,
+    })
+}
+
+/// The attestation gate: the subjects carrying `--require`'s property on
+/// evidence the querier accepts, as subject ids. Shared by bucket AND overlap —
+/// overlap silently bypassing the gate was external review pass 2's P1.
+fn permitted_subjects(corpus: &Corpus, args: &QueryArgs) -> Result<Option<BTreeSet<Digest>>> {
     match &args.require {
         Some(property) => {
-            let mut set = riff_catalog_claims::AttestationSet::new();
+            let mut set = AttestationSet::new();
             for attestation in corpus.attestations()? {
                 set.insert(attestation);
             }
-            Ok(Some(set.subjects_with(property)))
+            Ok(Some(set.subjects_with(property, &acceptance(args)?)))
         }
         None => Ok(None),
     }
+}
+
+/// The id of the subject a row is, at the query's facet: its graph address.
+fn row_subject_id(row: &DigestRow, dimensions: &BTreeSet<Dimension>) -> Result<Digest> {
+    Ok(Subject::Address(facet_address_of(row, dimensions)?).subject_id())
 }
 
 pub fn overlap(
@@ -184,7 +216,7 @@ pub fn overlap(
         None
     };
 
-    let permitted = permitted_addresses(corpus, args)?;
+    let permitted = permitted_subjects(corpus, args)?;
 
     let mut left_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
     let mut right_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
@@ -196,7 +228,7 @@ pub fn overlap(
             continue;
         }
         if let Some(permitted) = &permitted {
-            if !permitted.contains(&address_of(row, &dimensions)?) {
+            if !permitted.contains(&row_subject_id(row, &dimensions)?) {
                 excluded += 1;
                 continue;
             }

@@ -1,0 +1,227 @@
+//! What a record says it covers and how it was established: the predicate it
+//! names, its scope (assumptions and inputs), its basis and its verdict. The
+//! same four parts sit on attestations and on links, so a reader that gates on
+//! them reads both the same way.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use riff_catalog_core::meta::MetaRecord;
+use riff_catalog_core::{Digest, Name};
+
+use crate::error::ClaimsError;
+
+/// A named relation or property, and the digest of its definition. Changing
+/// the definition (a new theorem statement, a new harness) is a different
+/// predicate, so a record never silently carries over to a new meaning.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Predicate {
+    pub name: Name,
+    pub definition: Digest,
+}
+
+impl Predicate {
+    pub fn new(name: impl Into<String>, definition: Digest) -> Result<Self, ClaimsError> {
+        Ok(Self {
+            name: Name::new(name, "predicate name").map_err(ClaimsError::Core)?,
+            definition,
+        })
+    }
+
+    /// `str(name) digest(definition)`
+    pub(crate) fn push_into(&self, record: &mut MetaRecord) {
+        record
+            .push_str(self.name.as_str())
+            .push_digest(&self.definition);
+    }
+}
+
+/// The inputs a record covers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Domain {
+    /// Every input the predicate's definition admits (under the assumptions).
+    All,
+    /// Exactly the listed inputs: `root` is `set_root` of the input digests.
+    Listed { root: Digest, count: u64 },
+    /// Inputs drawn by a generator: its digest, the seed and how many.
+    Generated {
+        generator: Digest,
+        seed: u64,
+        count: u64,
+    },
+}
+
+/// Assumptions and inputs: the conditions under which a record holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scope {
+    /// Root of the assumption set (`set_root`), or `None` when unconditional.
+    pub assumptions: Option<Digest>,
+    pub domain: Domain,
+}
+
+impl Scope {
+    /// No assumptions, every input.
+    pub fn unconditional() -> Self {
+        Self {
+            assumptions: None,
+            domain: Domain::All,
+        }
+    }
+
+    /// ```text
+    /// str("scope")
+    /// str("assumptions") digest(root) | str("unconditional")
+    /// str("all") | str("listed") digest(root) u64(count)
+    ///            | str("generated") digest(generator) u64(seed) u64(count)
+    /// ```
+    pub(crate) fn push_into(&self, record: &mut MetaRecord) {
+        record.push_str("scope");
+        match &self.assumptions {
+            Some(root) => record.push_str("assumptions").push_digest(root),
+            None => record.push_str("unconditional"),
+        };
+        match &self.domain {
+            Domain::All => record.push_str("all"),
+            Domain::Listed { root, count } => {
+                record.push_str("listed").push_digest(root).push_u64(*count)
+            }
+            Domain::Generated {
+                generator,
+                seed,
+                count,
+            } => record
+                .push_str("generated")
+                .push_digest(generator)
+                .push_u64(*seed)
+                .push_u64(*count),
+        };
+    }
+}
+
+impl fmt::Display for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.assumptions {
+            Some(root) => write!(f, "modulo {}", root.display_short())?,
+            None => f.write_str("unconditional")?,
+        }
+        match &self.domain {
+            Domain::All => f.write_str(", all inputs"),
+            Domain::Listed { count, .. } => write!(f, ", {count} listed inputs"),
+            Domain::Generated { seed, count, .. } => {
+                write!(f, ", {count} generated inputs (seed {seed})")
+            }
+        }
+    }
+}
+
+/// How a record was established.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// A proof checked by a proof kernel, with no compiled evaluation.
+    Proof,
+    /// A kernel proof that relies on compiled evaluation (`native_decide`,
+    /// `ofReduceBool`).
+    ProofWithEvaluation,
+    /// An execution of tests or a differential run.
+    Test,
+    /// A recorded tool run (a compile, an export, an ingest): it happened,
+    /// nothing more.
+    Run,
+}
+
+impl Basis {
+    pub const ALL: [Basis; 4] = [
+        Basis::Proof,
+        Basis::ProofWithEvaluation,
+        Basis::Test,
+        Basis::Run,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Proof => "proof",
+            Self::ProofWithEvaluation => "proof_with_evaluation",
+            Self::Test => "test",
+            Self::Run => "run",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|basis| basis.as_str() == text)
+    }
+}
+
+impl fmt::Display for Basis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Whether the evidence supports the statement or contradicts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Holds,
+    Refuted,
+}
+
+impl Verdict {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Holds => "holds",
+            Self::Refuted => "refuted",
+        }
+    }
+}
+
+impl fmt::Display for Verdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a reader is willing to rely on. A record outside it is not rejected,
+/// only not counted: a gate or a status never treats a conditional, listed or
+/// weaker-basis record as unconditional, universal or proved unless the reader
+/// said so here (invariant L5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Acceptance {
+    /// Assumption roots the reader takes responsibility for.
+    pub assumed_roots: BTreeSet<Digest>,
+    /// Accept records about a listed or generated set of inputs, not only
+    /// those about every input.
+    pub listed_domains: bool,
+    /// The bases the reader counts.
+    pub bases: BTreeSet<Basis>,
+}
+
+impl Default for Acceptance {
+    /// No assumption roots, no listed domains, every basis.
+    fn default() -> Self {
+        Self {
+            assumed_roots: BTreeSet::new(),
+            listed_domains: false,
+            bases: Basis::ALL.into_iter().collect(),
+        }
+    }
+}
+
+impl Acceptance {
+    /// Whether a record with this scope, verdict and basis counts as support.
+    /// A refuted record never does (invariant L6).
+    pub fn accepts(&self, scope: &Scope, verdict: Verdict, basis: Basis) -> bool {
+        verdict == Verdict::Holds
+            && self.bases.contains(&basis)
+            && scope
+                .assumptions
+                .as_ref()
+                .is_none_or(|root| self.assumed_roots.contains(root))
+            && (self.listed_domains || scope.domain == Domain::All)
+    }
+}

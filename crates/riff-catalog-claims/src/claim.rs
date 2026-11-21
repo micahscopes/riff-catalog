@@ -8,9 +8,9 @@ use riff_catalog_core::{Digest, Facet, FacetAddress, Name};
 use crate::CLAIMS_SCHEMA_VERSION;
 use crate::error::ClaimsError;
 
-/// The relation a claim asserts. Non-exhaustive on purpose: refinements
-/// (e.g. directional refines-into, observationally-equivalent-under-tests)
-/// are expected to grow here, each a schema change.
+/// The relation a claim asserts. Only equivalence merges classes. A directed
+/// relation (refines, lowers to) is a [`crate::Link`], a separate record that
+/// never feeds the closure, so it cannot be merged by mistake.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -46,6 +46,18 @@ impl Witness {
             payload: payload.into_iter().collect(),
         })
     }
+
+    /// `str(kind) u32(len)` then `str(key) str(value)` for each pair, in
+    /// order. The length pins the witness fields, so whatever follows cannot
+    /// be confused with payload bytes.
+    pub(crate) fn push_into(&self, record: &mut MetaRecord) {
+        record
+            .push_str(self.kind.as_str())
+            .push_u32(self.payload.len() as u32);
+        for (key, value) in &self.payload {
+            record.push_str(key).push_str(value);
+        }
+    }
 }
 
 /// `left ≅ right at facet, witnessed` — conditional on `assumptions` when
@@ -66,7 +78,9 @@ pub struct Claim {
     pub witness: Witness,
     pub note: Option<String>,
     /// Merkle root of the assumption set this claim is conditional on.
-    /// Optional and skipped when absent, so v1 records round-trip untouched.
+    /// Skipped in the JSON when absent. A claim is an equivalence of two
+    /// addresses at one facet, so it carries no input domain: a relation over
+    /// listed or generated inputs is a [`crate::Link`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assumptions: Option<Digest>,
 }
@@ -102,15 +116,11 @@ impl Claim {
             .push_str(self.relation.as_str())
             .push_digest(&self.facet.facet_id())
             .push_digest(&self.left.address_digest())
-            .push_digest(&self.right.address_digest())
-            .push_str(self.witness.kind.as_str())
-            .push_u32(self.witness.payload.len() as u32);
-        for (key, value) in &self.witness.payload {
-            record.push_str(key).push_str(value);
-        }
-        // Hashed only when present: the payload length above already pins
-        // the witness fields, so the marker cannot be confused with payload
-        // bytes, and unconditional claims keep a stable encoding.
+            .push_digest(&self.right.address_digest());
+        self.witness.push_into(&mut record);
+        // Hashed only when present: the payload length pins the witness
+        // fields, so the marker cannot be confused with payload bytes, and
+        // unconditional claims keep a stable encoding.
         if let Some(assumptions) = &self.assumptions {
             record.push_str("assumptions").push_digest(assumptions);
         }

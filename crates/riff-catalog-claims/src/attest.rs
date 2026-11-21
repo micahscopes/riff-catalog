@@ -2,23 +2,29 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use riff_catalog_core::Digest;
 use riff_catalog_core::meta::MetaRecord;
-use riff_catalog_core::{Digest, FacetAddress, Name};
 
 use crate::CLAIMS_SCHEMA_VERSION;
 use crate::claim::Witness;
-use crate::error::ClaimsError;
+use crate::scope::{Acceptance, Basis, Predicate, Scope, Verdict};
+use crate::subject::Subject;
 
-/// A unary, witnessed property of one artifact at one facet:
-/// `subject attests property P, witnessed by W` — the gating direction of
-/// invariant I13. Structural hashing cannot see "verified-total" or
-/// "memory-safe"; attestations carry such guarantees, and guarantee-bearing
-/// queries exclude whatever lacks them.
+/// A unary, witnessed property of one subject:
+/// `subject attests property P, within scope, on basis, witnessed by W` — the
+/// gating direction of invariant I13, and a link with one end. Structural
+/// hashing cannot see "verified-total" or "memory-safe"; attestations carry
+/// such guarantees, and guarantee-bearing queries exclude whatever lacks them.
+/// A refuted attestation never permits anything (invariant L6).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Attestation {
     pub schema_version: u32,
-    pub subject: FacetAddress,
-    pub property: Name,
+    pub subject: Subject,
+    pub property: Predicate,
+    pub scope: Scope,
+    pub verdict: Verdict,
+    pub basis: Basis,
     pub witness: Witness,
     /// Display-only; excluded from the id.
     pub note: Option<String>,
@@ -26,32 +32,43 @@ pub struct Attestation {
 
 impl Attestation {
     pub fn new(
-        subject: FacetAddress,
-        property: impl Into<String>,
+        subject: Subject,
+        property: Predicate,
+        scope: Scope,
+        verdict: Verdict,
+        basis: Basis,
         witness: Witness,
-        note: Option<String>,
-    ) -> Result<Self, ClaimsError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             schema_version: CLAIMS_SCHEMA_VERSION,
             subject,
-            property: Name::new(property, "attestation property").map_err(ClaimsError::Core)?,
+            property,
+            scope,
+            verdict,
+            basis,
             witness,
-            note,
-        })
+            note: None,
+        }
     }
 
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// `meta("riffcat.attestation") u32(version) digest(subject id)
+    /// predicate(property) scope verdict basis witness`
     pub fn attestation_id(&self) -> Digest {
         let mut record = MetaRecord::new("riffcat.attestation");
         record
             .push_u32(self.schema_version)
-            .push_digest(&self.subject.facet.facet_id())
-            .push_digest(&self.subject.address_digest())
-            .push_str(self.property.as_str())
-            .push_str(self.witness.kind.as_str())
-            .push_u32(self.witness.payload.len() as u32);
-        for (key, value) in &self.witness.payload {
-            record.push_str(key).push_str(value);
-        }
+            .push_digest(&self.subject.subject_id());
+        self.property.push_into(&mut record);
+        self.scope.push_into(&mut record);
+        record
+            .push_str(self.verdict.as_str())
+            .push_str(self.basis.as_str());
+        self.witness.push_into(&mut record);
         record.finish()
     }
 }
@@ -85,17 +102,26 @@ impl AttestationSet {
         self.attestations.is_empty()
     }
 
-    /// Address digests attested with `property` (any witness).
-    pub fn subjects_with(&self, property: &str) -> BTreeSet<Digest> {
+    /// Subject ids (`Subject::subject_id`) attested with a property of this
+    /// name, among the attestations `accept` counts.
+    pub fn subjects_with(&self, property: &str, accept: &Acceptance) -> BTreeSet<Digest> {
         self.attestations
             .values()
-            .filter(|attestation| attestation.property.as_str() == property)
-            .map(|attestation| attestation.subject.address_digest())
+            .filter(|attestation| {
+                attestation.property.name.as_str() == property
+                    && accept.accepts(&attestation.scope, attestation.verdict, attestation.basis)
+            })
+            .map(|attestation| attestation.subject.subject_id())
             .collect()
     }
 
-    /// The gate: does this address carry the property?
-    pub fn permits(&self, property: &str, address: &Digest) -> bool {
-        self.subjects_with(property).contains(address)
+    /// The gate: does this subject carry the property, on evidence `accept`
+    /// counts? `subject` is a subject id.
+    pub fn permits(&self, property: &str, subject: &Digest, accept: &Acceptance) -> bool {
+        self.attestations.values().any(|attestation| {
+            attestation.property.name.as_str() == property
+                && attestation.subject.subject_id() == *subject
+                && accept.accepts(&attestation.scope, attestation.verdict, attestation.basis)
+        })
     }
 }

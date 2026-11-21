@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use riff_catalog_claims::{Attestation, Claim};
+use riff_catalog_claims::{Attestation, CLAIMS_SCHEMA_VERSION, Check, Claim, Link};
 use riff_catalog_core::{
     Digest, Dimension, Graph, GraphHashes, GraphKey, JointDigest, PolicyId, RecipeDecl, Status,
     facet_is_exact,
@@ -106,8 +106,75 @@ pub enum Record {
         attestation: Attestation,
         subject_display: String,
     },
+    /// A directed link between two subjects; never closed, never gating.
+    Link {
+        link: Link,
+        left_display: String,
+        right_display: String,
+    },
+    /// A later check of an earlier claim, attestation or link.
+    Check { check: Check },
     /// The declaration the corpus's units of one recipe were admitted under.
     Declaration { declaration: RecipeDecl },
+}
+
+/// The record kinds read under [`CLAIMS_SCHEMA_VERSION`] only: a line of
+/// another version has no scope, basis or verdict to read, so it is refused
+/// where claims are read, never reinterpreted.
+const CLAIMS_KINDS: [&str; 4] = ["claim", "attestation", "link", "check"];
+
+impl Record {
+    /// For a claims-family record, its kind and its schema version.
+    fn claims_family(&self) -> Option<(&'static str, u32)> {
+        match self {
+            Record::Claim { claim, .. } => Some(("claim", claim.schema_version)),
+            Record::Attestation { attestation, .. } => {
+                Some(("attestation", attestation.schema_version))
+            }
+            Record::Link { link, .. } => Some(("link", link.schema_version)),
+            Record::Check { check, .. } => Some(("check", check.schema_version)),
+            _ => None,
+        }
+    }
+}
+
+/// For a line that did not parse as a current record: the claims-family kind
+/// it names and the schema version it carries, if it is one.
+fn claims_family_line(line: &str) -> Option<(&'static str, Option<u64>)> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let kind = *CLAIMS_KINDS
+        .iter()
+        .find(|kind| value.get("record").and_then(|tag| tag.as_str()) == Some(**kind))?;
+    let version = value
+        .get(kind)
+        .and_then(|record| record.get("schema_version"))
+        .and_then(|version| version.as_u64());
+    Some((kind, version))
+}
+
+fn stale_claims_line(
+    path: &Path,
+    line_no: usize,
+    kind: &str,
+    version: Option<u64>,
+) -> anyhow::Error {
+    let found = version.map_or("no schema_version".to_string(), |version| {
+        format!("schema_version {version}")
+    });
+    anyhow::anyhow!(
+        "{}:{line_no}: {kind} record has {found}, this tool reads schema_version {CLAIMS_SCHEMA_VERSION}; \
+         re-assert from receipts",
+        path.display()
+    )
+}
+
+/// Whether a read of the corpus interprets the claims-family lines. A read
+/// that only needs digest rows or declarations skips them, so a corpus that
+/// holds records of another version still answers digest queries.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaimsLines {
+    Read,
+    Skip,
 }
 
 /// What a stored digest row says about where its addresses are exact, kept
@@ -227,7 +294,7 @@ impl Corpus {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("creating corpus dir {}", dir.display()))?;
         let mut corpus = Self { dir: dir.to_path_buf(), declarations: Declarations::default() };
-        for record in corpus.load_non_graph_records()? {
+        for record in corpus.read_records(ClaimsLines::Skip)? {
             if let Record::Declaration { declaration } = record {
                 corpus.declarations.declare(declaration)?;
             }
@@ -313,7 +380,14 @@ impl Corpus {
     /// MB), so skipping them before JSON parsing turns a multi-second full-corpus
     /// load into a cheap one. (Graph records are still persisted by `ingest`;
     /// add a graph-aware loader if a graph-level query ever needs them.)
+    ///
+    /// Refuses a claim, attestation, link or check whose schema version is not
+    /// [`CLAIMS_SCHEMA_VERSION`], naming the file and line.
     pub fn load_non_graph_records(&self) -> Result<Vec<Record>> {
+        self.read_records(ClaimsLines::Read)
+    }
+
+    fn read_records(&self, claims: ClaimsLines) -> Result<Vec<Record>> {
         let mut records = Vec::new();
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(records);
@@ -360,8 +434,41 @@ impl Corpus {
                 if line.trim().is_empty() {
                     continue;
                 }
-                let record: Record = serde_json::from_str(&line)
-                    .with_context(|| format!("parsing {}:{}", path.display(), line_no))?;
+                let record = match serde_json::from_str::<Record>(&line) {
+                    Ok(record) => record,
+                    Err(error) => match claims_family_line(&line) {
+                        // Another version does not parse as the current types;
+                        // say that, not which field is missing.
+                        Some((kind, version))
+                            if version != Some(u64::from(CLAIMS_SCHEMA_VERSION)) =>
+                        {
+                            if claims == ClaimsLines::Skip {
+                                continue;
+                            }
+                            return Err(stale_claims_line(&path, line_no, kind, version));
+                        }
+                        // A malformed current line is for the claims readers to report.
+                        Some(_) if claims == ClaimsLines::Skip => continue,
+                        _ => {
+                            return Err(error).with_context(|| {
+                                format!("parsing {}:{}", path.display(), line_no)
+                            });
+                        }
+                    },
+                };
+                if let Some((kind, version)) = record.claims_family() {
+                    if claims == ClaimsLines::Skip {
+                        continue;
+                    }
+                    if version != CLAIMS_SCHEMA_VERSION {
+                        return Err(stale_claims_line(
+                            &path,
+                            line_no,
+                            kind,
+                            Some(u64::from(version)),
+                        ));
+                    }
+                }
                 records.push(record);
             }
         }
@@ -482,7 +589,7 @@ impl Corpus {
         mode: Option<&str>,
     ) -> Result<Vec<DigestRow>> {
         Ok(self
-            .load_non_graph_records()?
+            .read_records(ClaimsLines::Skip)?
             .into_iter()
             .filter_map(|record| match record {
                 Record::Digest {
@@ -522,52 +629,50 @@ impl Corpus {
             .collect())
     }
 
+    /// Every claim; refuses a corpus holding a claims-family line of another
+    /// schema version (see [`Corpus::load_non_graph_records`]).
     pub fn claims(&self) -> Result<Vec<Claim>> {
-        self.load_non_graph_records()?
+        Ok(self
+            .load_non_graph_records()?
             .into_iter()
             .filter_map(|record| match record {
                 Record::Claim { claim, .. } => Some(claim),
                 _ => None,
             })
-            .map(|claim| {
-                // A reader that doesn't know a claim's schema must refuse it,
-                // not strip the fields it doesn't understand: a conditional
-                // claim read by an assumptions-blind binary would silently
-                // merge unconditionally.
-                if claim.schema_version > riff_catalog_claims::CLAIMS_SCHEMA_VERSION {
-                    anyhow::bail!(
-                        "claim {} has schema version {} — newer than this binary \
-                         understands ({}); refusing to interpret it",
-                        claim.claim_id().display_short(),
-                        claim.schema_version,
-                        riff_catalog_claims::CLAIMS_SCHEMA_VERSION
-                    );
-                }
-                Ok(claim)
-            })
-            .collect()
+            .collect())
     }
 
     pub fn attestations(&self) -> Result<Vec<Attestation>> {
-        self.load_non_graph_records()?
+        Ok(self
+            .load_non_graph_records()?
             .into_iter()
             .filter_map(|record| match record {
                 Record::Attestation { attestation, .. } => Some(attestation),
                 _ => None,
             })
-            .map(|attestation| {
-                if attestation.schema_version > riff_catalog_claims::CLAIMS_SCHEMA_VERSION {
-                    anyhow::bail!(
-                        "attestation {} has schema version {} — newer than this binary \
-                         understands ({}); refusing to interpret it",
-                        attestation.attestation_id().display_short(),
-                        attestation.schema_version,
-                        riff_catalog_claims::CLAIMS_SCHEMA_VERSION
-                    );
-                }
-                Ok(attestation)
+            .collect())
+    }
+
+    pub fn links(&self) -> Result<Vec<Link>> {
+        Ok(self
+            .load_non_graph_records()?
+            .into_iter()
+            .filter_map(|record| match record {
+                Record::Link { link, .. } => Some(link),
+                _ => None,
             })
-            .collect()
+            .collect())
+    }
+
+    pub fn checks(&self) -> Result<Vec<Check>> {
+        Ok(self
+            .load_non_graph_records()?
+            .into_iter()
+            .filter_map(|record| match record {
+                Record::Check { check } => Some(check),
+                _ => None,
+            })
+            .collect())
     }
 }
 

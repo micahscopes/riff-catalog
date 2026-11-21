@@ -1,30 +1,50 @@
-//! riff-catalog-claims: witnessed assertions over facet addresses.
+//! riff-catalog-claims: witnessed assertions over subjects.
 //!
-//! Two shapes, two directions (invariant I13):
+//! Two shapes, two directions (invariant I13), and a directed record that
+//! belongs to neither:
 //! - [`Claim`] (binary, `A ≅ B at facet F, witnessed by W`) only ever
 //!   *coarsens*: the [`FacetClosure`] union-find merges address classes.
-//! - [`Attestation`] (unary, `A attests property P, witnessed by W`) only
-//!   ever *filters*: guarantee-bearing queries exclude unattested artifacts.
+//! - [`Attestation`] (unary, `S attests property P, witnessed by W`) only
+//!   ever *filters*: guarantee-bearing queries exclude unattested subjects.
+//! - [`Link`] (`A relates to B by R`, directed) only ever *navigates*: it
+//!   never enters a closure and never filters a query, so a refinement or a
+//!   lowering cannot merge two classes.
+//!
+//! A [`Subject`] is a graph address or the exact bytes of a file. Attestations
+//! and links carry a [`Scope`] (assumptions and inputs), a [`Basis`] (proof,
+//! test, run) and a [`Verdict`]; a [`Check`] confirms or contradicts an earlier
+//! record without rewriting it.
 //!
 //! The core contract (invariant I11): **claims are inputs, not discoveries.**
 //! Nothing here inspects witness payloads — a wrong witness merges, and the
 //! merge is attributable via [`FacetClosure::supporting_claims`]. Validity
 //! belongs to whoever audits the witness; attributability belongs to us.
+//!
+//! None of these records enters a graph digest, a node digest, an address or a
+//! set root: admitting or deleting them changes no digest row (invariant L1).
 
 mod attest;
+mod check;
 mod claim;
 mod closure;
 mod error;
+mod link;
+mod scope;
+mod subject;
 mod union_find;
 
 pub use attest::{Attestation, AttestationSet};
+pub use check::{Check, CheckTarget};
 pub use claim::{Claim, ClaimSet, Relation, Witness};
 pub use closure::{ClaimGatedIndex, ClaimGatedLookup, FacetClosure};
 pub use error::ClaimsError;
+pub use link::{Link, LinkSet};
+pub use scope::{Acceptance, Basis, Domain, Predicate, Scope, Verdict};
+pub use subject::{ContentAlgorithm, Subject};
 
-/// v2: claims may carry `assumptions: Option<Digest>` — a merkle root over
-/// an assumption set the claim is conditional on. Readers MUST refuse
-/// records whose version exceeds this (a v1 reader would otherwise silently
-/// treat a conditional claim as unconditional, which is exactly the kind of
-/// quiet overclaim this system exists to prevent).
-pub const CLAIMS_SCHEMA_VERSION: u32 = 2;
+/// v3: content subjects; links, directed and never closed; scope, basis and
+/// verdict on attestations and links; checks. A reader refuses every other
+/// version: an older record has no scope, so reading it as unconditional would
+/// be exactly the quiet overclaim this system exists to prevent. Records are
+/// regenerated from their evidence, not migrated.
+pub const CLAIMS_SCHEMA_VERSION: u32 = 3;
