@@ -88,7 +88,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `recipes`, `declaration` | lists recipes; prints a declaration, or drafts one from example units |
 | `view` | applies a saved graph transform and stores the results |
 | `derive` | stores a copy of units in which chosen edge roles count as dependencies, beside the originals |
-| `claim`, `attest` | records that two addresses are equivalent, or that one has a property, with the evidence |
+| `claim`, `attest` | records that two addresses are equivalent, or that one subject has a property, with the evidence; see below for links and checks |
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
 
@@ -192,6 +192,52 @@ app   entity:app.node app parse  reached content  constants
   digests cover a whole cycle.
 - `dependency-structure/1` is the only rule.
 
+## Claims, attestations, links and checks
+
+A corpus can also hold statements about things it has hashed, or about files it has not. Each statement is a record
+with a witness (who or what backs it). The tool never reads a witness; it only keeps the record and its id. None of
+these records enters a digest, an address or the corpus root: adding or deleting one changes no digest row.
+
+| Record | Says | Effect on queries |
+|---|---|---|
+| claim | two addresses are equivalent at one facet | `--claims` merges their classes |
+| attestation | one subject has a property | `--require PROPERTY` keeps only attested rows |
+| link | the left subject is related to the right one by a named relation (directed) | none: it is kept to navigate by and never merges or filters |
+| check | an earlier claim, attestation or link was checked again, and held or did not | none: it points at the earlier record by id, which stays unchanged |
+
+A subject is either a graph address at a facet, or the exact bytes of a file: a digest, the hash function it was made
+with (`sha256` or `blake3`) and a versioned media name such as `evm-runtime/1`. The same digest under another
+function or media is another subject.
+
+Attestations and links also say how far they reach:
+
+- the predicate: a name and the digest of its definition, so a changed definition is a different property;
+- the scope: an optional root of the assumptions the statement depends on, and the inputs it covers (every input, a
+  listed set with its root and size, or inputs drawn by a generator with its seed and count);
+- the basis: `proof`, `proof_with_evaluation` (a proof that relies on compiled evaluation), `test` or `run`;
+- the verdict: `holds` or `refuted`.
+
+A query counts an attestation only when it is `holds`, its basis is accepted, its assumptions are unconditional or
+listed with `--assume ROOT`, and its inputs are every input or `--accept-listed` was given. `--basis proof,test`
+narrows the accepted bases (default: all). A refuted record never counts.
+
+```sh
+riffcat-core attest add --unit calc-expr --subject 'left::=area' --property total \
+  --definition <64 hex digits> --basis proof --witness theorem=area_total
+riffcat-core bucket --unit calc-expr --facet structure --require total --basis proof
+riffcat-core attest list        # claims, attestations, links and checks
+```
+
+`attest add` writes an unconditional attestation about every input that holds, about the address at `--facet` (default
+`structure`); a query matches it at the same facet. Links and checks are written by
+programs through the library, for example `corpus.append("links", &[Record::Link { .. }])`. Ids are computed in
+`riff-catalog-claims` with the same encoding as the other records, and the Lean port checks them
+([`lean/`](lean/README.md)).
+
+Every record carries `schema_version` 3. A corpus that holds a claim, attestation, link or check of another version
+still answers digest queries, but the commands that read those records stop with the file and line and the advice to
+re-assert them from the evidence: an older record has no scope, so it is not read as unconditional.
+
 ## Use it from Rust
 
 Depend on `riff-catalog-tool`, declare your recipes to a `Corpus`, store units with `admit_units`, and add the
@@ -202,7 +248,7 @@ commands above to your own tool with `#[command(flatten)]`.
 | `riff-catalog-schema` | graphs, units, declarations and their JSON form |
 | `riff-catalog-core` | hashing, facets, addresses |
 | `riff-catalog-exact` | exact comparison of small graphs |
-| `riff-catalog-claims` | equivalence claims and property attestations |
+| `riff-catalog-claims` | claims, attestations, links and checks over graph addresses and file contents |
 | `riff-catalog-view` | saved graph transforms |
 | `riff-catalog-align` | pairing the nodes of two graphs by content, and what differs between the pairs |
 | `riff-catalog-tool` | storage, the commands, the `riffcat-core` program |
