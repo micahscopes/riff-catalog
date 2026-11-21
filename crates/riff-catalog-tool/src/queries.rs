@@ -18,9 +18,10 @@ pub struct QueryArgs {
     pub mode: String,
     pub facet: String,
     pub use_claims: bool,
-    /// Assumption roots (hex) the querier accepts: conditional claims merge,
-    /// and conditional attestations count, only when their root is listed
-    /// here. Non-empty implies `use_claims`.
+    /// Assumption roots (hex) the querier accepts: a conditional claim merges
+    /// (with `use_claims`), and a conditional attestation counts (with
+    /// `require`), only when its root is listed here. Accepting a root does not
+    /// turn either on; naming roots with neither is an error.
     pub assume: Vec<String>,
     pub require: Option<String>,
     /// With `require`: the digest (hex) of the one definition of the property
@@ -34,8 +35,13 @@ pub struct QueryArgs {
 }
 
 impl QueryArgs {
-    fn wants_claims(&self) -> bool {
-        self.use_claims || !self.assume.is_empty()
+    /// Refuse roots that nothing reads: they would have no effect, and the
+    /// output would look as if they had.
+    fn check(&self) -> Result<()> {
+        if !self.assume.is_empty() && !self.use_claims && self.require.is_none() {
+            bail!("--assume applies to --claims or --require, and neither was given");
+        }
+        Ok(())
     }
 }
 
@@ -76,6 +82,7 @@ pub fn bucket(
     top: usize,
     json: bool,
 ) -> Result<()> {
+    args.check()?;
     let rows = corpus.digest_rows(&args.unit, &args.mode)?;
     if rows.is_empty() {
         bail!(
@@ -86,7 +93,7 @@ pub fn bucket(
     }
     let dimensions = parse_facet_dimensions(&args.facet)?;
 
-    let mut closure = if args.wants_claims() {
+    let mut closure = if args.use_claims {
         let facet = facet_for_row(&rows[0], &dimensions)?;
         Some(claims_closure(corpus, &facet, &args.assume)?)
     } else {
@@ -252,10 +259,11 @@ pub fn overlap(
     right: &str,
     json: bool,
 ) -> Result<()> {
+    args.check()?;
     let rows = corpus.digest_rows(&args.unit, &args.mode)?;
     let dimensions = parse_facet_dimensions(&args.facet)?;
 
-    let mut closure = if args.wants_claims() {
+    let mut closure = if args.use_claims {
         let Some(first) = rows.first() else {
             bail!("empty corpus");
         };

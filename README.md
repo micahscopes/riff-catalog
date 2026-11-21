@@ -225,6 +225,11 @@ bases (default: all). `--domains all,listed,generated` chooses the kinds of inpu
 (default: `all`, so a record about a listed set or a generated sample does not count unless asked for). The kinds
 named are exactly the ones counted: `--domains listed` alone leaves out records about every input.
 
+`--assume ROOT` names a set of assumptions the reader accepts. It applies to `--claims`, where a claim conditional on
+that root then merges, and to `--require`, where an attestation conditional on it then counts; it does not switch
+either on, and a query with `--assume` and neither is refused. `--basis`, `--domains` and `--definition` need
+`--require`.
+
 A refutation outweighs support:
 
 - A subject with a refuted attestation of the same property is excluded, however many records hold, and whatever the

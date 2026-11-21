@@ -370,13 +370,18 @@ impl Cli {
 
     /// `attest add` about `f` with the property `verified`.
     fn attest_f(&self, extra: &[&str]) -> (bool, String) {
+        self.attest("w::=f", extra)
+    }
+
+    /// `attest add` about a subject with the property `verified`.
+    fn attest(&self, subject: &str, extra: &[&str]) -> (bool, String) {
         let mut args = vec![
             "attest",
             "add",
             "--unit",
             "toy-fn",
             "--subject",
-            "w::=f",
+            subject,
             "--property",
             "verified",
         ];
@@ -680,4 +685,90 @@ fn domains_choose_the_input_sets_the_gate_counts() {
     assert!(!success && text.contains("--require"), "{text}");
     let (success, _) = query(&["--require", "verified", "--accept-listed"]);
     assert!(!success, "the old flag is gone");
+}
+
+/// How many classes a `bucket` summary line says it found.
+fn classes_found(output: &str) -> usize {
+    let line = output
+        .lines()
+        .find(|line| line.contains(" toy-fn graphs -> "))
+        .unwrap_or_else(|| panic!("no summary line in:\n{output}"));
+    let after = line.split(" -> ").nth(1).unwrap();
+    after.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+/// `--assume ROOT` says which roots the reader accepts; it does not switch on
+/// claim merging, and with nothing to apply to it is an error. Catches an
+/// `--assume` that implies `--claims`, one that is silently ignored without
+/// `--claims` or `--require`, and `--basis` without `--require` being ignored.
+#[test]
+fn assume_accepts_a_root_without_switching_on_merging() {
+    let cli = Cli::new("assume");
+    let definition = "ab".repeat(32);
+    for subject in ["w::=f", "w::=g"] {
+        let (success, text) =
+            cli.attest(subject, &["--definition", &definition, "--basis", "proof"]);
+        assert!(success, "{text}");
+    }
+    // One claim, f and g equivalent, conditional on a root.
+    let root = "cd".repeat(32);
+    cli.ok(&[
+        "claim",
+        "add",
+        "--unit",
+        "toy-fn",
+        "--left",
+        "w::=f",
+        "--right",
+        "w::=g",
+        "--assumptions",
+        &root,
+    ]);
+    let query = |extra: &[&str]| {
+        let mut args = vec!["bucket", "--unit", "toy-fn", "--facet", "structure"];
+        args.extend_from_slice(extra);
+        cli.run(&args)
+    };
+    let classes = |extra: &[&str]| {
+        let (success, text) = query(extra);
+        assert!(success, "{extra:?}: {text}");
+        classes_found(&text)
+    };
+
+    // Without the root the conditional claim merges nothing.
+    assert_eq!(classes(&["--claims"]), 2);
+    assert_eq!(classes(&["--claims", "--assume", &root]), 1);
+    // The root accepted for the gate does not merge: the classes stay apart
+    // unless `--claims` asks for the merge as well.
+    assert_eq!(classes(&["--require", "verified", "--assume", &root]), 2);
+    assert_eq!(
+        classes(&["--require", "verified", "--assume", &root, "--claims"]),
+        1
+    );
+
+    // A root with nothing to apply to is refused, in `bucket` and `overlap`.
+    let (success, text) = query(&["--assume", &root]);
+    assert!(
+        !success && text.contains("--assume applies to --claims or --require"),
+        "{text}"
+    );
+    let (success, text) = cli.run(&[
+        "overlap",
+        "f",
+        "g",
+        "--unit",
+        "toy-fn",
+        "--facet",
+        "structure",
+        "--assume",
+        &root,
+    ]);
+    assert!(
+        !success && text.contains("--assume applies to --claims or --require"),
+        "{text}"
+    );
+
+    // `--basis` names bases for the gate, so it needs one.
+    let (success, text) = query(&["--basis", "proof"]);
+    assert!(!success && text.contains("--require"), "{text}");
 }

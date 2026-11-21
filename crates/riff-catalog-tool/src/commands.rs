@@ -164,9 +164,10 @@ pub struct QueryFlags {
     /// Apply recorded claims (union-find merge of classes).
     #[arg(long)]
     pub claims: bool,
-    /// Accept conditional claims and attestations whose assumptions root
-    /// matches (hex, repeatable; implies --claims). Unlisted roots never merge
-    /// and never count.
+    /// Accept conditional claims (with --claims) and conditional attestations
+    /// (with --require) whose assumptions root matches (hex, repeatable). It
+    /// does not turn either on, and is an error with neither. Unlisted roots
+    /// never merge and never count.
     #[arg(long)]
     pub assume: Vec<String>,
     /// Only include rows attested with this property (gating).
@@ -185,7 +186,7 @@ pub struct QueryFlags {
     pub domains: Vec<DomainKind>,
     /// With --require: count only attestations on these bases, comma
     /// separated (proof, proof_with_evaluation, test, run). Default: every basis.
-    #[arg(long, value_delimiter = ',', value_parser = parse_basis)]
+    #[arg(long, value_delimiter = ',', value_parser = parse_basis, requires = "require")]
     pub basis: Vec<Basis>,
 }
 
