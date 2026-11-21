@@ -16,6 +16,12 @@ A tiny self-contained JSON parser is used (no external dependency). The corpus
 is emitted in a regular shape, but the parser is a real JSON value parser so the
 file stays human-readable and serde-compatible.
 
+Then reads `lean/golden/claims-vectors.json` (written by
+`crates/riff-catalog-claims/tests/lean_vectors.rs`), decodes each claims record
+as the Rust code writes it to JSON, recomputes its id with `Riffcat.Claims`, and
+compares. That is reported on a line of its own, `claims: N checks PASS, M FAIL`,
+so the lockstep count above is unchanged.
+
 Exit code is nonzero on any mismatch, so this doubles as a CI gate.
 -/
 
@@ -24,6 +30,7 @@ import Riffcat.Policy
 import Riffcat.Encode
 import Riffcat.Hash
 import Riffcat.Reference
+import Riffcat.Claims
 import Riffcat.Hash.Blake3
 import Riffcat.Hash.Blake3Test
 
@@ -344,6 +351,148 @@ def facetOfName (name : String) (policyId : Digest) : Facet :=
   | "names_types" => { policyId := policyId, dimensions := [Dimension.names, Dimension.types] }
   | _ => Facet.full policyId
 
+/-! ## Claims records: `golden/claims-vectors.json` -/
+
+open Riffcat.Claims
+
+private def decodeFacetAddress (v : Json.Value) : Except String FacetAddress := do
+  let f := v.field "facet"
+  let policyId ← digestOfHex (f.field "policy_id").asStr!
+  let facet ← Facet.new policyId ((f.field "dimensions").asArr!.map (fun d => dimOfStr d.asStr!)).toList
+  let value := v.field "value"
+  match value.getObj? "combined", value.getObj? "joint" with
+  | some (.obj kvs), _ =>
+    -- the JSON keys are sorted as text; the address digest walks the dimensions in order
+    let mut digests : List (Dimension × Digest) := []
+    for d in Dimension.all do
+      match kvs.find? (fun (k, _) => k == d.asStr) with
+      | some (_, x) => digests := digests ++ [(d, ← digestOfHex x.asStr!)]
+      | none => pure ()
+    FacetAddress.new facet digests
+  | _, some j => return FacetAddress.joint facet (← digestOfHex j.asStr!)
+  | _, _ => throw "an address is neither combined nor joint"
+
+private def decodeSubject (v : Json.Value) : Except String Subject :=
+  match v.getObj? "address", v.getObj? "content" with
+  | some a, _ => do return .address (← decodeFacetAddress a)
+  | _, some c => do
+    let some algorithm := ContentAlgorithm.parse (c.field "algorithm").asStr!
+      | throw "unknown content algorithm"
+    return .content algorithm (c.field "media").asStr! (← digestOfHex (c.field "digest").asStr!)
+  | _, _ => throw "a subject is neither an address nor content"
+
+private def decodePredicate (v : Json.Value) : Except String Predicate := do
+  return { name := (v.field "name").asStr!, definition := ← digestOfHex (v.field "definition").asStr! }
+
+private def decodeScope (v : Json.Value) : Except String Scope := do
+  let assumptions ← match v.field "assumptions" with
+    | .null => pure none
+    | x => some <$> digestOfHex x.asStr!
+  let d := v.field "domain"
+  let domain ← match d, d.getObj? "listed", d.getObj? "generated" with
+    | .str "all", _, _ => pure Domain.all
+    | _, some l, _ => do
+      pure (Domain.listed (← digestOfHex (l.field "root").asStr!) (UInt64.ofNat (l.field "count").asInt!.toNat))
+    | _, _, some g => do
+      pure (Domain.generated (← digestOfHex (g.field "generator").asStr!)
+        (UInt64.ofNat (g.field "seed").asInt!.toNat) (UInt64.ofNat (g.field "count").asInt!.toNat))
+    | _, _, _ => throw "unknown domain"
+  return { assumptions := assumptions, domain := domain }
+
+private def decodeWitness (v : Json.Value) : Witness :=
+  { kind := (v.field "kind").asStr!
+    payload := ((v.field "payload").asArr!.map (fun p => (p.asArr![0]!.asStr!, p.asArr![1]!.asStr!))).toList }
+
+private def decodeBasis (v : Json.Value) : Except String Basis :=
+  match Basis.parse v.asStr! with
+  | some b => .ok b
+  | none => .error s!"unknown basis {v.asStr!}"
+
+private def decodeVerdict (v : Json.Value) : Except String Verdict :=
+  match Verdict.parse v.asStr! with
+  | some x => .ok x
+  | none => .error s!"unknown verdict {v.asStr!}"
+
+private def versionOf (v : Json.Value) : UInt32 :=
+  UInt32.ofNat (v.field "schema_version").asInt!.toNat
+
+private def decodeLink (v : Json.Value) : Except String Link := do
+  return { version := versionOf v
+           relation := ← decodePredicate (v.field "relation")
+           left := ← decodeSubject (v.field "left")
+           right := ← decodeSubject (v.field "right")
+           scope := ← decodeScope (v.field "scope")
+           verdict := ← decodeVerdict (v.field "verdict")
+           basis := ← decodeBasis (v.field "basis")
+           witness := decodeWitness (v.field "witness") }
+
+private def decodeAttestation (v : Json.Value) : Except String Attestation := do
+  return { version := versionOf v
+           subject := ← decodeSubject (v.field "subject")
+           property := ← decodePredicate (v.field "property")
+           scope := ← decodeScope (v.field "scope")
+           verdict := ← decodeVerdict (v.field "verdict")
+           basis := ← decodeBasis (v.field "basis")
+           witness := decodeWitness (v.field "witness") }
+
+private def decodeCheck (v : Json.Value) : Except String Check := do
+  let some targetKind := CheckTarget.parse (v.field "target_kind").asStr!
+    | throw "unknown check target"
+  return { version := versionOf v
+           targetKind := targetKind
+           target := ← digestOfHex (v.field "target").asStr!
+           checker := (v.field "checker").asStr!
+           verdict := ← decodeVerdict (v.field "verdict")
+           witness := decodeWitness (v.field "witness") }
+
+private def decodeClaim (v : Json.Value) : Except String Claim := do
+  let f := v.field "facet"
+  let facet ← Facet.new (← digestOfHex (f.field "policy_id").asStr!)
+    ((f.field "dimensions").asArr!.map (fun d => dimOfStr d.asStr!)).toList
+  let assumptions ← match v.field "assumptions" with
+    | .null => pure none
+    | x => some <$> digestOfHex x.asStr!
+  return { version := versionOf v
+           facet := facet
+           left := ← decodeFacetAddress (v.field "left")
+           right := ← decodeFacetAddress (v.field "right")
+           witness := decodeWitness (v.field "witness")
+           assumptions := assumptions }
+
+/-- The ids a vector expects, paired with the ids Lean computes. A claim
+vector also carries the id of the same claim without assumptions. -/
+private def claimsVectorIds (vec : Json.Value) : Except String (List (String × String)) := do
+  let record := vec.field "record"
+  let expected := (vec.field "id").asStr!
+  match (vec.field "kind").asStr! with
+  | "subject" => return [((← decodeSubject record).subjectId.toHex, expected)]
+  | "link" => return [((← decodeLink record).linkId.toHex, expected)]
+  | "attestation" => return [((← decodeAttestation record).attestationId.toHex, expected)]
+  | "check" => return [((← decodeCheck record).checkId.toHex, expected)]
+  | "claim" =>
+    let claim ← decodeClaim record
+    return [(claim.claimId.toHex, expected),
+            (({ claim with assumptions := none }).claimId.toHex, (vec.field "unconditional_id").asStr!)]
+  | kind => throw s!"unknown vector kind {kind}"
+
+/-- One check per vector: every id Lean computes equals the Rust id. -/
+def claimsChecks (json : Json.Value) : IO Counters := do
+  let mut c : Counters := {}
+  let fileVersion := (json.field "claims_schema_version").asInt!
+  if fileVersion != (CLAIMS_SCHEMA_VERSION.toNat : Int) then
+    c ← check c "claims schema version"
+      (some s!"the vectors are for version {fileVersion}, Lean mirrors {CLAIMS_SCHEMA_VERSION}")
+  for vec in (json.field "vectors").asArr! do
+    let name := (vec.field "name").asStr!
+    let mismatch :=
+      match claimsVectorIds vec with
+      | .error e => some s!"ERROR {e}"
+      | .ok ids =>
+        (ids.find? (fun (got, expected) => got != expected)).map
+          (fun (got, expected) => s!"expected {expected} got {got}")
+    c ← check c s!"claims vector {name}" mismatch
+  return c
+
 partial def main : IO UInt32 := do
   let path := "golden/vectors.json"
   let text ← IO.FS.readFile path
@@ -547,7 +696,16 @@ partial def main : IO UInt32 := do
 
   IO.println ""
   IO.println s!"lockstep: {c.pass} checks PASS, {c.fail} FAIL"
-  if c.fail == 0 then
+
+  -- 5. claims record ids (a separate file and a separate count)
+  let claimsText ← IO.FS.readFile "golden/claims-vectors.json"
+  let claimsJson ← match Json.parse claimsText with
+    | .ok v => pure v
+    | .error e => do IO.eprintln s!"claims JSON parse error: {e}"; return 1
+  let k ← claimsChecks claimsJson
+  IO.println s!"claims: {k.pass} checks PASS, {k.fail} FAIL"
+
+  if c.fail == 0 && k.fail == 0 then
     IO.println "ALL GREEN: Lean spec matches the Rust corpus byte for byte."
     return 0
   else

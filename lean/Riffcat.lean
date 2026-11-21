@@ -8,6 +8,7 @@ Module map (mirrors the Rust crate boundaries):
   Riffcat.Hash.*       <- core/src/hash/* (view, local, acyclic, scc, wl,
                           condensed, graph_digest, mod)
   Riffcat.Reference    <- core/src/reference.rs (facets, facet addresses)
+  Riffcat.Claims       <- claims crate (ids of subjects, links, attestations, checks, claims)
   Riffcat.Hash.Blake3  <- the one external primitive, implemented in pure Lean
 
 See lean/README.md for the lockstep design and what is verified today.
@@ -18,6 +19,7 @@ import Riffcat.Policy
 import Riffcat.Encode
 import Riffcat.Hash
 import Riffcat.Reference
+import Riffcat.Claims
 import Riffcat.Hash.Blake3
 import Riffcat.Hash.Blake3Test
 import Riffcat.Laws.Sorting
