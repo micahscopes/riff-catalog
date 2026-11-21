@@ -42,8 +42,12 @@ impl Predicate {
 }
 
 /// The inputs a record covers.
+///
+/// A listed or generated domain covers at least one input: reading one with a
+/// count of 0 is refused, since a record with no inputs behind it would pass a
+/// reader that accepts such sets.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", try_from = "DomainWire")]
 pub enum Domain {
     /// Every input the predicate's definition admits (under the assumptions).
     All,
@@ -55,6 +59,45 @@ pub enum Domain {
         seed: u64,
         count: u64,
     },
+}
+
+/// A [`Domain`] as written, before the check that it covers an input.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum DomainWire {
+    All,
+    Listed {
+        root: Digest,
+        count: u64,
+    },
+    Generated {
+        generator: Digest,
+        seed: u64,
+        count: u64,
+    },
+}
+
+impl TryFrom<DomainWire> for Domain {
+    type Error = ClaimsError;
+
+    fn try_from(wire: DomainWire) -> Result<Self, ClaimsError> {
+        match wire {
+            DomainWire::All => Ok(Self::All),
+            DomainWire::Listed { root, count } if count > 0 => Ok(Self::Listed { root, count }),
+            DomainWire::Generated {
+                generator,
+                seed,
+                count,
+            } if count > 0 => Ok(Self::Generated {
+                generator,
+                seed,
+                count,
+            }),
+            DomainWire::Listed { .. } | DomainWire::Generated { .. } => {
+                Err(ClaimsError::EmptyDomain)
+            }
+        }
+    }
 }
 
 impl Domain {

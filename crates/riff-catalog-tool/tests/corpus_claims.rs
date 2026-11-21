@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use riff_catalog_claims::{
-    Attestation, Basis, Check, CheckTarget, Claim, Domain, Link, Predicate, Scope, Subject,
-    Verdict, Witness,
+    Attestation, Basis, Check, CheckTarget, Claim, ContentAlgorithm, Domain, Link, Predicate,
+    Scope, Subject, Verdict, Witness,
 };
 use riff_catalog_core::{
     Digest, Dimension, EntityKey, Facet, FacetAddress, Graph, GraphKey, Name, NodeKey, RecipeDecl,
@@ -771,4 +771,54 @@ fn assume_accepts_a_root_without_switching_on_merging() {
     // `--basis` names bases for the gate, so it needs one.
     let (success, text) = query(&["--basis", "proof"]);
     assert!(!success && text.contains("--require"), "{text}");
+}
+
+/// A listed or generated domain with no inputs is refused when a record is
+/// read, with its file and line, so a record with nothing behind it cannot
+/// pass a reader that accepts such sets. Catches a loader that reads count 0.
+#[test]
+fn an_empty_input_set_is_refused_when_read() {
+    let scratch = Scratch::new("empty-domain");
+    let corpus = Corpus::open(&scratch.0.join("corpus")).unwrap();
+    let zero = Digest::from_bytes([0; 32]);
+    let record = |domain: Domain| Record::Attestation {
+        attestation: Attestation::new(
+            Subject::content(ContentAlgorithm::Sha256, "stele-spec/1", zero).unwrap(),
+            Predicate::new("verified", zero).unwrap(),
+            Scope {
+                assumptions: None,
+                domain,
+            },
+            Verdict::Holds,
+            Basis::Proof,
+            Witness::new("note", []).unwrap(),
+        ),
+        subject_display: "s".into(),
+    };
+
+    // One input is read.
+    corpus
+        .append(
+            "attestations",
+            &[record(Domain::Listed {
+                root: zero,
+                count: 1,
+            })],
+        )
+        .unwrap();
+    assert_eq!(corpus.attestations().unwrap().len(), 1);
+
+    // None is not.
+    corpus
+        .append(
+            "attestations",
+            &[record(Domain::Listed {
+                root: zero,
+                count: 0,
+            })],
+        )
+        .unwrap();
+    let error = format!("{:#}", corpus.attestations().unwrap_err());
+    assert!(error.contains("attestations.jsonl:2"), "{error}");
+    assert!(error.contains("at least one input"), "{error}");
 }

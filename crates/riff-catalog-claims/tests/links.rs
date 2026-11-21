@@ -847,6 +847,43 @@ fn serde_round_trip() {
     bad_link_witness["witness"]["extra"] = 1.into();
     assert!(serde_json::from_value::<Link>(bad_link_witness).is_err());
 
+    // A listed or generated domain covers at least one input; the same
+    // domains with a count of 1 are read.
+    for domain in [
+        Domain::Listed {
+            root: digest(0x50),
+            count: 0,
+        },
+        Domain::Generated {
+            generator: digest(0x52),
+            seed: 2026,
+            count: 0,
+        },
+    ] {
+        let error = serde_json::from_value::<Domain>(serde_json::to_value(&domain).unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("at least one input"), "{error}");
+        let scope = Scope {
+            assumptions: None,
+            domain,
+        };
+        assert!(serde_json::from_value::<Scope>(serde_json::to_value(&scope).unwrap()).is_err());
+    }
+    for domain in [
+        Domain::Listed {
+            root: digest(0x50),
+            count: 1,
+        },
+        Domain::Generated {
+            generator: digest(0x52),
+            seed: 0,
+            count: 1,
+        },
+    ] {
+        assert_eq!(round(&domain), domain);
+    }
+
     // A name or algorithm outside the vocabulary is refused too.
     let mut bad_algorithm = serde_json::to_value(&b).unwrap();
     bad_algorithm["content"]["algorithm"] = "md5".into();

@@ -6,6 +6,8 @@ pub enum ClaimsError {
     FacetMismatch,
     #[error("lookup facet does not match the index/closure facet")]
     LookupFacetMismatch,
+    #[error("a listed or generated domain must cover at least one input (count is 0)")]
+    EmptyDomain,
     #[error(transparent)]
     Core(#[from] riff_catalog_core::CatalogError),
 }
