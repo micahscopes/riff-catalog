@@ -107,10 +107,10 @@ pub fn bucket(
     let mut considered = 0usize;
     for row in &rows {
         let address = address_of(row, &dimensions)?;
-        if let Some(gate) = &gate {
-            if !excluded.admits(gate, row_subject_id(row, &dimensions)?) {
-                continue;
-            }
+        if let Some(gate) = &gate
+            && !excluded.admits(gate, row_subject_id(row, &dimensions)?)
+        {
+            continue;
         }
         considered += 1;
         let key = match closure.as_mut() {
@@ -284,10 +284,10 @@ pub fn overlap(
         if !on_left && !on_right {
             continue;
         }
-        if let Some(gate) = &gate {
-            if !excluded.admits(gate, row_subject_id(row, &dimensions)?) {
-                continue;
-            }
+        if let Some(gate) = &gate
+            && !excluded.admits(gate, row_subject_id(row, &dimensions)?)
+        {
+            continue;
         }
         let key = class_key(row, &dimensions, closure.as_mut())?;
         if on_left {
