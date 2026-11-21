@@ -1,0 +1,489 @@
+{
+  "claims_schema_version": 3,
+  "format": 1,
+  "vectors": [
+    {
+      "id": "30a90d2b489486641e48a0501ecaeaecf1b055d143d56891a9bde2b8d840543a",
+      "kind": "subject",
+      "name": "subject_address",
+      "record": {
+        "address": {
+          "facet": {
+            "dimensions": [
+              "structure",
+              "constants",
+              "types",
+              "trace_events"
+            ],
+            "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+          },
+          "value": {
+            "combined": {
+              "constants": "1111111111111111111111111111111111111111111111111111111111111111",
+              "structure": "1010101010101010101010101010101010101010101010101010101010101010",
+              "trace_events": "1313131313131313131313131313131313131313131313131313131313131313",
+              "types": "1212121212121212121212121212121212121212121212121212121212121212"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "4fab68433f763095269d0f4d3fd150de4907ef4cb8629ae31629451669e59868",
+      "kind": "subject",
+      "name": "subject_content_sha256",
+      "record": {
+        "content": {
+          "algorithm": "sha256",
+          "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+          "media": "evm-runtime/1"
+        }
+      }
+    },
+    {
+      "id": "5b3bdece4f2b0ad2796f37c9c71814df3dc6c86dd44c751c08f4a18eb462ebaa",
+      "kind": "subject",
+      "name": "subject_content_blake3",
+      "record": {
+        "content": {
+          "algorithm": "blake3",
+          "digest": "1313131313131313131313131313131313131313131313131313131313131313",
+          "media": "sha256sum-bundle/1:contract"
+        }
+      }
+    },
+    {
+      "id": "2c413d6bb0ba07e6d65fab2a1af356a6995945dd78afb356682a1dd2bc53cb6c",
+      "kind": "link",
+      "name": "link_unconditional_all",
+      "record": {
+        "basis": "proof",
+        "left": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "media": "evm-runtime/1"
+          }
+        },
+        "note": null,
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "solcore-bridges/linked-scalar"
+        },
+        "right": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1212121212121212121212121212121212121212121212121212121212121212",
+            "media": "stele-spec/1"
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": "all"
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-kernel-facts/1",
+          "payload": [
+            [
+              "program",
+              "add_word"
+            ],
+            [
+              "axioms",
+              "propext,Quot.sound"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "79aef84777dc6dc90249397a94ad4f7def8157a32b6a77dc270a339e5c4d6547",
+      "kind": "link",
+      "name": "link_with_assumptions",
+      "record": {
+        "basis": "proof_with_evaluation",
+        "left": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "media": "evm-runtime/1"
+          }
+        },
+        "note": null,
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "equivm/refines-runtime"
+        },
+        "right": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1212121212121212121212121212121212121212121212121212121212121212",
+            "media": "stele-spec/1"
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": "25b921e167598dd8a1505b8dce6d58ce465fe93fc2797cc5b05c7afa483ae31f",
+          "domain": "all"
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-kernel-facts/1",
+          "payload": [
+            [
+              "program",
+              "add_word"
+            ],
+            [
+              "axioms",
+              "propext,Quot.sound"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "09e601769141e8088825f693118ef9d2bdb730e10fcfe3b8376257fde09bd9db",
+      "kind": "link",
+      "name": "link_listed",
+      "record": {
+        "basis": "proof",
+        "left": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "media": "evm-runtime/1"
+          }
+        },
+        "note": null,
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "solcore-bridges/linked-contract"
+        },
+        "right": {
+          "address": {
+            "facet": {
+              "dimensions": [
+                "structure",
+                "constants",
+                "types",
+                "trace_events"
+              ],
+              "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+            },
+            "value": {
+              "combined": {
+                "constants": "2121212121212121212121212121212121212121212121212121212121212121",
+                "structure": "2020202020202020202020202020202020202020202020202020202020202020",
+                "trace_events": "2323232323232323232323232323232323232323232323232323232323232323",
+                "types": "2222222222222222222222222222222222222222222222222222222222222222"
+              }
+            }
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": {
+            "listed": {
+              "count": 18,
+              "root": "40e7c726de2e5374730020182b241afb2b501d2656fe045ed6de4d38cd49344c"
+            }
+          }
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-kernel-facts/1",
+          "payload": [
+            [
+              "program",
+              "add_word"
+            ],
+            [
+              "axioms",
+              "propext,Quot.sound"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b45e6634aa7f295b5ef989cf12ffa38cf90f6bf395490d88b81223521108cef3",
+      "kind": "link",
+      "name": "link_generated",
+      "record": {
+        "basis": "test",
+        "left": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1212121212121212121212121212121212121212121212121212121212121212",
+            "media": "stele-spec/1"
+          }
+        },
+        "note": null,
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "equivm/difftest-agree"
+        },
+        "right": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "media": "evm-runtime/1"
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": {
+            "generated": {
+              "count": 1300,
+              "generator": "5555555555555555555555555555555555555555555555555555555555555555",
+              "seed": 2026
+            }
+          }
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-kernel-facts/1",
+          "payload": [
+            [
+              "program",
+              "add_word"
+            ],
+            [
+              "axioms",
+              "propext,Quot.sound"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "0020372ebd087ef08edb1a81caa8b32b6a76f14d8acb6cab0f03075b4a0edca9",
+      "kind": "link",
+      "name": "link_refuted",
+      "record": {
+        "basis": "run",
+        "left": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+            "media": "evm-runtime/1"
+          }
+        },
+        "note": "a note is not part of the id",
+        "relation": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "derives:print"
+        },
+        "right": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1212121212121212121212121212121212121212121212121212121212121212",
+            "media": "stele-spec/1"
+          }
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": "all"
+        },
+        "verdict": "refuted",
+        "witness": {
+          "kind": "lean-kernel-facts/1",
+          "payload": [
+            [
+              "program",
+              "add_word"
+            ],
+            [
+              "axioms",
+              "propext,Quot.sound"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "0a1d8096bdccd984ea3190cb21a1cb0756bb66526d4f5ac95d9468c11a281bd3",
+      "kind": "attestation",
+      "name": "attestation_basis_test",
+      "record": {
+        "basis": "test",
+        "note": null,
+        "property": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "equivm/spec-run-obs"
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": null,
+          "domain": "all"
+        },
+        "subject": {
+          "content": {
+            "algorithm": "sha256",
+            "digest": "1212121212121212121212121212121212121212121212121212121212121212",
+            "media": "stele-spec/1"
+          }
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-proof",
+          "payload": [
+            [
+              "theorem",
+              "spec_run_obs"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "6f125f188144b90b8df936c2df314500ea4713a48465caa0e0e6d8e4ffe84871",
+      "kind": "attestation",
+      "name": "attestation_with_assumptions",
+      "record": {
+        "basis": "proof_with_evaluation",
+        "note": null,
+        "property": {
+          "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+          "name": "equivm/spec-run-obs"
+        },
+        "schema_version": 3,
+        "scope": {
+          "assumptions": "25b921e167598dd8a1505b8dce6d58ce465fe93fc2797cc5b05c7afa483ae31f",
+          "domain": "all"
+        },
+        "subject": {
+          "address": {
+            "facet": {
+              "dimensions": [
+                "structure",
+                "constants",
+                "types",
+                "trace_events"
+              ],
+              "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+            },
+            "value": {
+              "combined": {
+                "constants": "2121212121212121212121212121212121212121212121212121212121212121",
+                "structure": "2020202020202020202020202020202020202020202020202020202020202020",
+                "trace_events": "2323232323232323232323232323232323232323232323232323232323232323",
+                "types": "2222222222222222222222222222222222222222222222222222222222222222"
+              }
+            }
+          }
+        },
+        "verdict": "holds",
+        "witness": {
+          "kind": "lean-proof",
+          "payload": [
+            [
+              "theorem",
+              "spec_run_obs"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "8e3f4a148d3e29d64ea9091a92d1816c6dc63021c42da4cdebc0644b9cd78b24",
+      "kind": "check",
+      "name": "check_of_a_link",
+      "record": {
+        "checker": "riffcat-runner/rerun",
+        "note": null,
+        "schema_version": 3,
+        "target": "2c413d6bb0ba07e6d65fab2a1af356a6995945dd78afb356682a1dd2bc53cb6c",
+        "target_kind": "link",
+        "verdict": "refuted",
+        "witness": {
+          "kind": "rerun/1",
+          "payload": [
+            [
+              "receipt",
+              "r-0042"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "042d8fa921f89081b17dbaaca24538fe8c252d38e473a92ad661ae92196e2fb2",
+      "kind": "claim",
+      "name": "claim_equivalent_v3",
+      "record": {
+        "assumptions": "4545454545454545454545454545454545454545454545454545454545454545",
+        "facet": {
+          "dimensions": [
+            "structure",
+            "constants",
+            "types",
+            "trace_events"
+          ],
+          "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+        },
+        "left": {
+          "facet": {
+            "dimensions": [
+              "structure",
+              "constants",
+              "types",
+              "trace_events"
+            ],
+            "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+          },
+          "value": {
+            "combined": {
+              "constants": "3131313131313131313131313131313131313131313131313131313131313131",
+              "structure": "3030303030303030303030303030303030303030303030303030303030303030",
+              "trace_events": "3333333333333333333333333333333333333333333333333333333333333333",
+              "types": "3232323232323232323232323232323232323232323232323232323232323232"
+            }
+          }
+        },
+        "note": null,
+        "relation": "equivalent",
+        "right": {
+          "facet": {
+            "dimensions": [
+              "structure",
+              "constants",
+              "types",
+              "trace_events"
+            ],
+            "policy_id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+          },
+          "value": {
+            "combined": {
+              "constants": "4141414141414141414141414141414141414141414141414141414141414141",
+              "structure": "4040404040404040404040404040404040404040404040404040404040404040",
+              "trace_events": "4343434343434343434343434343434343434343434343434343434343434343",
+              "types": "4242424242424242424242424242424242424242424242424242424242424242"
+            }
+          }
+        },
+        "schema_version": 3,
+        "witness": {
+          "kind": "constructor-correspondence",
+          "payload": [
+            [
+              "0",
+              "re"
+            ],
+            [
+              "1",
+              "im"
+            ]
+          ]
+        }
+      },
+      "unconditional_id": "b5bab1875b0b947447dcc95a144e006abbde9102ace6185269d197bc69688c1b"
+    }
+  ]
+}
