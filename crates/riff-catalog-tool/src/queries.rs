@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
 use riff_catalog_claims::{
-    Acceptance, AttestationSet, Basis, ClaimSet, FacetClosure, Gate, PredicateMatch,
+    Acceptance, AttestationSet, Basis, ClaimSet, DomainKind, FacetClosure, Gate, PredicateMatch,
     RefutedTargets, Subject,
 };
 use riff_catalog_core::{Digest, Dimension, Facet};
@@ -26,9 +26,9 @@ pub struct QueryArgs {
     /// With `require`: the digest (hex) of the one definition of the property
     /// to rely on. `None` matches every definition of the name.
     pub definition: Option<String>,
-    /// Count attestations about a listed or generated set of inputs, not only
-    /// those about every input.
-    pub accept_listed: bool,
+    /// The kinds of input set the gate counts; empty means records about every
+    /// input only.
+    pub domains: Vec<DomainKind>,
     /// The bases the gate counts; empty means every basis.
     pub bases: Vec<Basis>,
 }
@@ -168,7 +168,7 @@ pub fn bucket(
     Ok(())
 }
 
-/// What the querier is willing to rely on: the `--assume` roots, `--accept-listed`
+/// What the querier is willing to rely on: the `--assume` roots, `--domains`
 /// and `--basis`. Nothing is accepted by default beyond unconditional records
 /// about every input.
 fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
@@ -177,9 +177,14 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
     } else {
         args.bases.iter().copied().collect()
     };
+    let domains = if args.domains.is_empty() {
+        Acceptance::default().domains
+    } else {
+        args.domains.iter().copied().collect()
+    };
     Ok(Acceptance {
         assumed_roots: assumed_roots(&args.assume)?,
-        listed_domains: args.accept_listed,
+        domains,
         bases,
     })
 }

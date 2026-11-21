@@ -313,7 +313,11 @@ fn gate_refuses_conditional_listed_and_refuted() {
         ..Acceptance::default()
     };
     let with_listed = Acceptance {
-        listed_domains: true,
+        domains: [DomainKind::All, DomainKind::Listed].into(),
+        ..Acceptance::default()
+    };
+    let with_generated = Acceptance {
+        domains: [DomainKind::All, DomainKind::Generated].into(),
         ..Acceptance::default()
     };
 
@@ -329,7 +333,7 @@ fn gate_refuses_conditional_listed_and_refuted() {
         assert!(!permits(&set_of(&[other]), property, &id, &with_root));
     }
 
-    // Accepting listed domains admits the listed record.
+    // Accepting listed domains admits the listed record, not the generated one.
     assert!(permits(&all, property, &id, &with_listed));
     assert!(permits(
         &set_of(&[&listed_only]),
@@ -343,6 +347,53 @@ fn gate_refuses_conditional_listed_and_refuted() {
         property,
         &id,
         &with_listed
+    ));
+    assert!(!permits(
+        &set_of(&[&generated]),
+        property,
+        &id,
+        &with_listed
+    ));
+
+    // Accepting generated domains admits the generated record, not the listed one.
+    assert!(permits(
+        &set_of(&[&generated]),
+        property,
+        &id,
+        &with_generated
+    ));
+    assert!(!permits(
+        &set_of(&[&listed_only]),
+        property,
+        &id,
+        &with_generated
+    ));
+    assert!(!permits(&set_of(&[&generated]), property, &id, &default));
+
+    // The accepted kinds are exactly the ones named: a record about every input
+    // counts only when `all` is among them.
+    let universal = attestation(
+        &subject,
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+    );
+    let only_listed = Acceptance {
+        domains: [DomainKind::Listed].into(),
+        ..Acceptance::default()
+    };
+    assert!(permits(&set_of(&[&universal]), property, &id, &default));
+    assert!(!permits(
+        &set_of(&[&universal]),
+        property,
+        &id,
+        &only_listed
+    ));
+    assert!(permits(
+        &set_of(&[&listed_only]),
+        property,
+        &id,
+        &only_listed
     ));
 
     // A conditional record over a listed domain needs both acceptances.
@@ -363,7 +414,7 @@ fn gate_refuses_conditional_listed_and_refuted() {
     assert!(!permits(&one, property, &id, &with_listed));
     let everything = Acceptance {
         assumed_roots: [root].into(),
-        listed_domains: true,
+        domains: [DomainKind::All, DomainKind::Listed, DomainKind::Generated].into(),
         ..Acceptance::default()
     };
     assert!(permits(&one, property, &id, &everything));

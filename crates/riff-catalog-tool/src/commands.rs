@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
-use riff_catalog_claims::Basis;
+use riff_catalog_claims::{Basis, DomainKind};
 use riff_catalog_core::{Digest, RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
@@ -178,10 +178,11 @@ pub struct QueryFlags {
     /// Default: every definition of the name.
     #[arg(long, requires = "require")]
     pub definition: Option<String>,
-    /// With --require: also count attestations about a listed or generated
-    /// set of inputs. By default only those about every input count.
-    #[arg(long)]
-    pub accept_listed: bool,
+    /// With --require: count only attestations about these kinds of input set,
+    /// comma separated (all, listed, generated). Exactly these: `listed` alone
+    /// leaves out attestations about every input. Default: all.
+    #[arg(long, value_delimiter = ',', value_parser = parse_domain_kind, requires = "require")]
+    pub domains: Vec<DomainKind>,
     /// With --require: count only attestations on these bases, comma
     /// separated (proof, proof_with_evaluation, test, run). Default: every basis.
     #[arg(long, value_delimiter = ',', value_parser = parse_basis)]
@@ -194,6 +195,11 @@ fn parse_basis(text: &str) -> Result<Basis, String> {
     })
 }
 
+fn parse_domain_kind(text: &str) -> Result<DomainKind, String> {
+    DomainKind::parse(text)
+        .ok_or_else(|| format!("unknown domain `{text}` (expected all, listed or generated)"))
+}
+
 impl QueryFlags {
     pub fn into_query_args(self) -> QueryArgs {
         QueryArgs {
@@ -204,7 +210,7 @@ impl QueryFlags {
             assume: self.assume,
             require: self.require,
             definition: self.definition,
-            accept_listed: self.accept_listed,
+            domains: self.domains,
             bases: self.basis,
         }
     }

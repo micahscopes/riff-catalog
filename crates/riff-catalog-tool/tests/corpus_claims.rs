@@ -386,6 +386,10 @@ impl Cli {
 
     /// `bucket --require verified` over the two units.
     fn bucket(&self, extra: &[&str]) -> String {
+        self.bucket_for("verified", extra)
+    }
+
+    fn bucket_for(&self, property: &str, extra: &[&str]) -> String {
         let mut args = vec![
             "bucket",
             "--unit",
@@ -393,7 +397,7 @@ impl Cli {
             "--facet",
             "structure",
             "--require",
-            "verified",
+            property,
         ];
         args.extend_from_slice(extra);
         self.ok(&args)
@@ -568,4 +572,112 @@ fn the_query_can_pin_the_definition_of_a_property() {
         &old,
     ]);
     assert!(!success && text.contains("--require"), "{text}");
+}
+
+/// How many graphs a `bucket` summary line says it considered.
+fn graphs_considered(output: &str) -> usize {
+    let line = output
+        .lines()
+        .find(|line| line.contains(" toy-fn graphs -> "))
+        .unwrap_or_else(|| panic!("no summary line in:\n{output}"));
+    line.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+/// `--domains` chooses the kinds of input set the gate counts, as `--basis`
+/// chooses the bases: listed and generated records count only when asked for,
+/// each kind separately, and exactly the kinds named count. The old
+/// `--accept-listed` is gone. Catches a flag that treats listed and generated
+/// alike, one that always counts records about every input, and one that
+/// counts a kind not named.
+#[test]
+fn domains_choose_the_input_sets_the_gate_counts() {
+    let cli = Cli::new("domains");
+    let definition = "ab".repeat(32);
+    let (success, text) = cli.attest_f(&["--definition", &definition, "--basis", "proof"]);
+    assert!(success, "{text}");
+
+    // g is attested by library calls: `verified` at a listed set of inputs,
+    // `sampled` at inputs drawn by a generator.
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let rows = corpus.digest_rows("toy-fn", "shape").unwrap();
+    let g_row = rows.iter().find(|row| row.name == "g").unwrap();
+    let g = Subject::Address(facet_address_of(g_row, &[Dimension::Structure].into()).unwrap());
+    let digest = Digest::from_hex(&definition).unwrap();
+    let on_g = |property: &str, domain: Domain, basis: Basis| Record::Attestation {
+        attestation: Attestation::new(
+            g.clone(),
+            Predicate::new(property, digest).unwrap(),
+            Scope {
+                assumptions: None,
+                domain,
+            },
+            Verdict::Holds,
+            basis,
+            Witness::new("note", []).unwrap(),
+        ),
+        subject_display: "g".into(),
+    };
+    corpus
+        .append(
+            "attestations",
+            &[
+                on_g(
+                    "verified",
+                    Domain::Listed {
+                        root: digest,
+                        count: 18,
+                    },
+                    Basis::Proof,
+                ),
+                on_g(
+                    "sampled",
+                    Domain::Generated {
+                        generator: digest,
+                        seed: 2026,
+                        count: 1300,
+                    },
+                    Basis::Test,
+                ),
+            ],
+        )
+        .unwrap();
+
+    let verified = |domains: &[&str]| {
+        let mut extra = vec!["--domains"];
+        extra.extend_from_slice(domains);
+        graphs_considered(&cli.bucket(&extra))
+    };
+    let sampled = |domains: &[&str]| {
+        let mut extra = vec!["--domains"];
+        extra.extend_from_slice(domains);
+        graphs_considered(&cli.bucket_for("sampled", &extra))
+    };
+
+    // By default only f (every input) counts.
+    assert_eq!(graphs_considered(&cli.bucket(&[])), 1);
+    assert_eq!(graphs_considered(&cli.bucket_for("sampled", &[])), 0);
+    // Listed adds g's listed record; generated does not.
+    assert_eq!(verified(&["all,listed"]), 2);
+    assert_eq!(verified(&["all,generated"]), 1);
+    // The kinds named are the kinds counted: not f's record about every input.
+    assert_eq!(verified(&["listed"]), 1);
+    assert_eq!(verified(&["generated"]), 0);
+    // A generated record counts under `generated`, not under `listed`.
+    assert_eq!(sampled(&["generated"]), 1);
+    assert_eq!(sampled(&["all,listed"]), 0);
+    assert_eq!(sampled(&["all,listed,generated"]), 1);
+
+    // The flag has a vocabulary, belongs to a query that names a property, and
+    // replaces `--accept-listed`.
+    let query = |extra: &[&str]| {
+        let mut args = vec!["bucket", "--unit", "toy-fn", "--facet", "structure"];
+        args.extend_from_slice(extra);
+        cli.run(&args)
+    };
+    let (success, text) = query(&["--require", "verified", "--domains", "magic"]);
+    assert!(!success && text.contains("unknown domain"), "{text}");
+    let (success, text) = query(&["--domains", "listed"]);
+    assert!(!success && text.contains("--require"), "{text}");
+    let (success, _) = query(&["--require", "verified", "--accept-listed"]);
+    assert!(!success, "the old flag is gone");
 }

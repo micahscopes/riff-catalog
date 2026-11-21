@@ -41,7 +41,7 @@ pub use claim::{Claim, ClaimSet, Relation, Witness};
 pub use closure::{ClaimGatedIndex, ClaimGatedLookup, FacetClosure};
 pub use error::ClaimsError;
 pub use link::{Link, LinkSet};
-pub use scope::{Acceptance, Basis, Domain, Predicate, Scope, Verdict};
+pub use scope::{Acceptance, Basis, Domain, DomainKind, Predicate, Scope, Verdict};
 pub use subject::{ContentAlgorithm, Subject};
 pub use support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
 

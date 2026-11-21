@@ -220,8 +220,10 @@ Attestations and links also say how far they reach:
 - the verdict: `holds` or `refuted`.
 
 A query counts an attestation only when it is `holds`, its basis is accepted, its assumptions are unconditional or
-listed with `--assume ROOT`, and its inputs are every input or `--accept-listed` was given. `--basis proof,test`
-narrows the accepted bases (default: all).
+listed with `--assume ROOT`, and the kind of its inputs is accepted. `--basis proof,test` narrows the accepted
+bases (default: all). `--domains all,listed,generated` chooses the kinds of input set to count, in the same way
+(default: `all`, so a record about a listed set or a generated sample does not count unless asked for). The kinds
+named are exactly the ones counted: `--domains listed` alone leaves out records about every input.
 
 A refutation outweighs support:
 
@@ -240,6 +242,7 @@ records in the same way.
 riffcat-core attest add --unit calc-expr --subject 'left::=area' --property total \
   --definition <64 hex digits> --basis proof --witness theorem=area_total
 riffcat-core bucket --unit calc-expr --facet structure --require total --basis proof
+riffcat-core bucket --unit calc-expr --facet structure --require total --basis test --domains all,generated
 riffcat-core bucket --unit calc-expr --facet structure --require total --definition <64 hex digits>
 riffcat-core attest list        # claims, attestations, links and checks
 ```

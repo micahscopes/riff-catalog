@@ -57,6 +57,52 @@ pub enum Domain {
     },
 }
 
+impl Domain {
+    /// Which kind of input set this is, without its root, generator or count.
+    pub fn kind(&self) -> DomainKind {
+        match self {
+            Self::All => DomainKind::All,
+            Self::Listed { .. } => DomainKind::Listed,
+            Self::Generated { .. } => DomainKind::Generated,
+        }
+    }
+}
+
+/// The kind of input set a record covers: what a reader chooses to rely on,
+/// since a finite set of inputs, listed or drawn by a generator, is weaker
+/// evidence than every input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DomainKind {
+    /// Every input the predicate admits.
+    All,
+    /// Exactly the listed inputs.
+    Listed,
+    /// Inputs drawn by a generator.
+    Generated,
+}
+
+impl DomainKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Listed => "listed",
+            Self::Generated => "generated",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::All, Self::Listed, Self::Generated]
+            .into_iter()
+            .find(|kind| kind.as_str() == text)
+    }
+}
+
+impl fmt::Display for DomainKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Assumptions and inputs: the conditions under which a record holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,19 +242,20 @@ impl fmt::Display for Verdict {
 pub struct Acceptance {
     /// Assumption roots the reader takes responsibility for.
     pub assumed_roots: BTreeSet<Digest>,
-    /// Accept records about a listed or generated set of inputs, not only
-    /// those about every input.
-    pub listed_domains: bool,
+    /// The kinds of input set the reader counts: every input, a listed set, a
+    /// generated set. Exactly these, as with `bases`: a reader that counts only
+    /// listed sets does not count records about every input.
+    pub domains: BTreeSet<DomainKind>,
     /// The bases the reader counts.
     pub bases: BTreeSet<Basis>,
 }
 
 impl Default for Acceptance {
-    /// No assumption roots, no listed domains, every basis.
+    /// No assumption roots, records about every input only, every basis.
     fn default() -> Self {
         Self {
             assumed_roots: BTreeSet::new(),
-            listed_domains: false,
+            domains: [DomainKind::All].into(),
             bases: Basis::ALL.into_iter().collect(),
         }
     }
@@ -224,6 +271,6 @@ impl Acceptance {
                 .assumptions
                 .as_ref()
                 .is_none_or(|root| self.assumed_roots.contains(root))
-            && (self.listed_domains || scope.domain == Domain::All)
+            && self.domains.contains(&scope.domain.kind())
     }
 }
