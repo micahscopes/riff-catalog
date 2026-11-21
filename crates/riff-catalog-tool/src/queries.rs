@@ -199,7 +199,7 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
 /// The attestation gate: the subjects carrying `--require`'s property on
 /// evidence the querier accepts, and the subjects a refuting record or check
 /// blocks, as subject ids. The rule is `riff_catalog_claims::support`, the one
-/// a status that reads the same records uses. Shared by bucket AND overlap —
+/// a status that reads the same records uses. Shared by bucket AND overlap:
 /// overlap silently bypassing the gate was external review pass 2's P1.
 fn attestation_gate(corpus: &Corpus, args: &QueryArgs) -> Result<Option<Gate>> {
     let Some(property) = &args.require else {
