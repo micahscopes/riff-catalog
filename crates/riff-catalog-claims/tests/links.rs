@@ -228,13 +228,16 @@ fn subject_kinds_are_separated() {
     );
 }
 
-/// L2: a link never merges two classes, whatever its relation is called.
+/// A link is navigated in one direction, whatever its relation is called. L2
+/// itself (a link merges no classes and filters no rows) holds by the types in
+/// this crate: a `LinkSet` has no closure and a `ClaimSet` cannot hold a link.
+/// Where it could break is the tool, which turns corpus lines into a closure
+/// and a gate; `links_never_merge_or_filter_at_the_tool` checks it there.
 #[test]
-fn links_never_merge() {
+fn links_are_navigated_in_one_direction() {
     let facet = facet();
     let a = address(&facet, 1);
     let b = address(&facet, 2);
-    let claims = ClaimSet::new();
     let mut links = LinkSet::new();
     assert!(links.insert(Link::new(
         Predicate::new("equivalent", digest(0x62)).unwrap(),
@@ -247,11 +250,7 @@ fn links_never_merge() {
     )));
     assert_eq!(links.len(), 1);
 
-    let mut closure = claims.closure_for_facet(&facet);
-    assert!(!closure.same_class(&a.address_digest(), &b.address_digest()));
-    assert_eq!(closure.class_members(&a.address_digest()).len(), 1);
-
-    // The link is still there to navigate, in one direction only.
+    // The link is there to navigate, in one direction only.
     let a_id = Subject::Address(a).subject_id();
     let b_id = Subject::Address(b).subject_id();
     assert_eq!(links.from_subject(&a_id).len(), 1);

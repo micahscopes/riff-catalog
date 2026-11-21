@@ -375,6 +375,10 @@ impl Cli {
 
     /// `attest add` about a subject with the property `verified`.
     fn attest(&self, subject: &str, extra: &[&str]) -> (bool, String) {
+        self.attest_property(subject, "verified", extra)
+    }
+
+    fn attest_property(&self, subject: &str, property: &str, extra: &[&str]) -> (bool, String) {
         let mut args = vec![
             "attest",
             "add",
@@ -383,7 +387,7 @@ impl Cli {
             "--subject",
             subject,
             "--property",
-            "verified",
+            property,
         ];
         args.extend_from_slice(extra);
         self.run(&args)
@@ -821,4 +825,107 @@ fn an_empty_input_set_is_refused_when_read() {
     let error = format!("{:#}", corpus.attestations().unwrap_err());
     assert!(error.contains("attestations.jsonl:2"), "{error}");
     assert!(error.contains("at least one input"), "{error}");
+}
+
+/// L2 at the tool: a link whose relation is named `equivalent` merges no
+/// classes under `--claims` and filters no rows under `--require equivalent`,
+/// while a claim and an attestation about the same rows do (so the setup can
+/// show a merge and an admission). Catches a tool that feeds links to the
+/// closure or to the gate.
+#[test]
+fn links_never_merge_or_filter_at_the_tool() {
+    let cli = Cli::new("links");
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let rows = corpus.digest_rows("toy-fn", "shape").unwrap();
+    let subject = |name: &str| {
+        let row = rows.iter().find(|row| row.name == name).unwrap();
+        Subject::Address(facet_address_of(row, &[Dimension::Structure].into()).unwrap())
+    };
+    let definition = Digest::from_bytes([3; 32]);
+    let link = Link::new(
+        Predicate::new("equivalent", definition).unwrap(),
+        subject("f"),
+        subject("g"),
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+        Witness::new("note", []).unwrap(),
+    );
+    corpus
+        .append(
+            "links",
+            &[Record::Link {
+                link,
+                left_display: "f".into(),
+                right_display: "g".into(),
+            }],
+        )
+        .unwrap();
+    assert_eq!(corpus.links().unwrap().len(), 1);
+
+    let merged = |cli: &Cli| {
+        let output = cli.ok(&[
+            "bucket",
+            "--unit",
+            "toy-fn",
+            "--facet",
+            "structure",
+            "--claims",
+        ]);
+        assert_eq!(graphs_considered(&output), 2);
+        classes_found(&output)
+    };
+    let admitted = |cli: &Cli| graphs_considered(&cli.bucket_for("equivalent", &[]));
+
+    // The link alone: two classes, and both rows excluded by the gate.
+    assert_eq!(merged(&cli), 2);
+    assert_eq!(admitted(&cli), 0);
+    assert!(
+        cli.bucket_for("equivalent", &[])
+            .contains("2 rows excluded")
+    );
+
+    // A claim and an attestation of the same rows do act.
+    cli.ok(&[
+        "claim", "add", "--unit", "toy-fn", "--left", "w::=f", "--right", "w::=g",
+    ]);
+    assert_eq!(merged(&cli), 1);
+    let (success, text) = cli.attest_property(
+        "w::=f",
+        "equivalent",
+        &["--definition", &"ab".repeat(32), "--basis", "proof"],
+    );
+    assert!(success, "{text}");
+    assert_eq!(admitted(&cli), 1);
+}
+
+/// A record the loader refuses stops the gate with its file and line; it is
+/// not skipped, so a corpus that holds one never answers a gated query as if
+/// the record were absent or as if it counted.
+#[test]
+fn a_refused_record_stops_the_gate() {
+    let cli = Cli::new("refused");
+    let definition = "ab".repeat(32);
+    let (success, text) = cli.attest_f(&["--definition", &definition, "--basis", "proof"]);
+    assert!(success, "{text}");
+    assert_eq!(graphs_considered(&cli.bucket(&[])), 1);
+
+    let file = cli.corpus.join("attestations.jsonl");
+    let mut lines = std::fs::read_to_string(&file).unwrap();
+    lines.push_str(&version_two_attestation_line());
+    lines.push('\n');
+    std::fs::write(&file, lines).unwrap();
+
+    let (success, text) = cli.run(&[
+        "bucket",
+        "--unit",
+        "toy-fn",
+        "--facet",
+        "structure",
+        "--require",
+        "verified",
+    ]);
+    assert!(!success, "{text}");
+    assert!(text.contains("attestations.jsonl:2"), "{text}");
+    assert!(text.contains("re-assert from receipts"), "{text}");
 }
