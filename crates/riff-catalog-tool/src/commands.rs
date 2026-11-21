@@ -172,6 +172,12 @@ pub struct QueryFlags {
     /// Only include rows attested with this property (gating).
     #[arg(long)]
     pub require: Option<String>,
+    /// With --require: rely only on records under this definition of the
+    /// property (the digest, hex), as `attest add --definition` wrote it. A
+    /// record under another definition then neither supports nor refutes.
+    /// Default: every definition of the name.
+    #[arg(long, requires = "require")]
+    pub definition: Option<String>,
     /// With --require: also count attestations about a listed or generated
     /// set of inputs. By default only those about every input count.
     #[arg(long)]
@@ -197,6 +203,7 @@ impl QueryFlags {
             use_claims: self.claims,
             assume: self.assume,
             require: self.require,
+            definition: self.definition,
             accept_listed: self.accept_listed,
             bases: self.basis,
         }
@@ -230,8 +237,9 @@ pub enum AttestAction {
         subject: String,
         #[arg(long)]
         property: String,
-        /// Digest (hex) of the property's definition: a new definition is a
-        /// new property.
+        /// Digest (hex) of the property's definition. A changed definition makes
+        /// different records; `--require` matches by name, or by name and
+        /// definition with `--definition`.
         #[arg(long)]
         definition: String,
         /// How it was established: proof, proof_with_evaluation, test or run.

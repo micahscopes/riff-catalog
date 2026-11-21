@@ -14,8 +14,10 @@ use riff_catalog_core::{Digest, Name};
 use crate::error::ClaimsError;
 
 /// A named relation or property, and the digest of its definition. Changing
-/// the definition (a new theorem statement, a new harness) is a different
-/// predicate, so a record never silently carries over to a new meaning.
+/// the definition (a new theorem statement, a new harness) gives different
+/// records, not an update of the old ones. A reader that wants one definition
+/// says so ([`crate::PredicateMatch`]); by name alone it takes every definition
+/// of the name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Predicate {

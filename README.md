@@ -211,7 +211,9 @@ function or media is another subject.
 
 Attestations and links also say how far they reach:
 
-- the predicate: a name and the digest of its definition, so a changed definition is a different property;
+- the predicate: a name and the digest of its definition. A changed definition makes different records, not an update
+  of the old ones: `--require NAME` takes every definition of the name, and `--definition DIGEST` takes only the
+  records under that one, for support and for refutation alike;
 - the scope: an optional root of the assumptions the statement depends on, and the inputs it covers (every input, a
   listed set with its root and size, or inputs drawn by a generator with its seed and count);
 - the basis: `proof`, `proof_with_evaluation` (a proof that relies on compiled evaluation), `test` or `run`;
@@ -238,6 +240,7 @@ records in the same way.
 riffcat-core attest add --unit calc-expr --subject 'left::=area' --property total \
   --definition <64 hex digits> --basis proof --witness theorem=area_total
 riffcat-core bucket --unit calc-expr --facet structure --require total --basis proof
+riffcat-core bucket --unit calc-expr --facet structure --require total --definition <64 hex digits>
 riffcat-core attest list        # claims, attestations, links and checks
 ```
 

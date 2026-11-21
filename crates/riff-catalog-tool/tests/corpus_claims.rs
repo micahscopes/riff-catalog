@@ -503,3 +503,69 @@ fn a_refuting_record_or_check_excludes_the_row_at_the_tool() {
         "{refuted}"
     );
 }
+
+/// A changed definition is a different record: `--definition` selects the
+/// records under one definition of a property, for support and for refutation.
+/// Catches a tool that matches the name only, and one that pins support but
+/// lets a refutation under another definition block.
+#[test]
+fn the_query_can_pin_the_definition_of_a_property() {
+    let cli = Cli::new("definition");
+    let (old, new) = ("ab".repeat(32), "cd".repeat(32));
+    let (success, text) = cli.attest_f(&["--definition", &old, "--basis", "proof"]);
+    assert!(success, "{text}");
+
+    // f is attested under the old definition: the name matches it, and so does
+    // the old definition, and the new one does not.
+    let held = |extra: &[&str]| cli.bucket(extra).contains("1 toy-fn graphs");
+    assert!(held(&[]));
+    assert!(held(&["--definition", &old]));
+    let other = cli.bucket(&["--definition", &new]);
+    assert!(
+        other.contains("0 toy-fn graphs") && other.contains("2 rows excluded"),
+        "{other}"
+    );
+
+    // A refutation under the new definition blocks the name alone, and leaves
+    // the old definition's record standing.
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let mut refuting = corpus.attestations().unwrap().remove(0);
+    refuting.property = Predicate::new("verified", Digest::from_hex(&new).unwrap()).unwrap();
+    refuting.verdict = Verdict::Refuted;
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation {
+                attestation: refuting,
+                subject_display: "f".into(),
+            }],
+        )
+        .unwrap();
+    assert!(!held(&[]));
+    assert!(held(&["--definition", &old]));
+    assert!(!held(&["--definition", &new]));
+
+    // The pin is a digest and belongs to a query that names a property.
+    let (success, text) = cli.run(&[
+        "bucket",
+        "--unit",
+        "toy-fn",
+        "--facet",
+        "structure",
+        "--require",
+        "verified",
+        "--definition",
+        "not-hex",
+    ]);
+    assert!(!success, "{text}");
+    let (success, text) = cli.run(&[
+        "bucket",
+        "--unit",
+        "toy-fn",
+        "--facet",
+        "structure",
+        "--definition",
+        &old,
+    ]);
+    assert!(!success && text.contains("--require"), "{text}");
+}

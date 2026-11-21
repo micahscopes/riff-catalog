@@ -23,6 +23,9 @@ pub struct QueryArgs {
     /// here. Non-empty implies `use_claims`.
     pub assume: Vec<String>,
     pub require: Option<String>,
+    /// With `require`: the digest (hex) of the one definition of the property
+    /// to rely on. `None` matches every definition of the name.
+    pub definition: Option<String>,
     /// Count attestations about a listed or generated set of inputs, not only
     /// those about every input.
     pub accept_listed: bool,
@@ -195,11 +198,11 @@ fn attestation_gate(corpus: &Corpus, args: &QueryArgs) -> Result<Option<Gate>> {
         set.insert(attestation);
     }
     let refuted = RefutedTargets::from_checks(&corpus.checks()?);
-    Ok(Some(set.gate(
-        &PredicateMatch::named(property.as_str()),
-        &acceptance(args)?,
-        &refuted,
-    )))
+    let mut wanted = PredicateMatch::named(property.as_str());
+    if let Some(definition) = &args.definition {
+        wanted = wanted.defined_as(Digest::from_hex(definition)?);
+    }
+    Ok(Some(set.gate(&wanted, &acceptance(args)?, &refuted)))
 }
 
 /// The rows the attestation gate left out, and how many of those it left out

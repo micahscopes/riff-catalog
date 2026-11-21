@@ -377,8 +377,9 @@ fn attestation_id_excludes_note_and_covers_the_rest() {
         make().with_note("ran in CI").attestation_id()
     );
 
-    // The predicate's definition is identity: a new definition is a new
-    // property, so an old record does not carry over to it.
+    // The predicate's definition is part of the id: a record under another
+    // definition is a different record. Whether a reader counts it is the
+    // reader's choice (`PredicateMatch`, tested in links.rs).
     let mut redefined = make();
     redefined.property = Predicate::new("tested", digest(0x71)).unwrap();
     assert_ne!(make().attestation_id(), redefined.attestation_id());
