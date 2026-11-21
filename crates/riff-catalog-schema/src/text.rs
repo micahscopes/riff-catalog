@@ -46,7 +46,9 @@ impl fmt::Display for Name {
     }
 }
 
-/// A blake3-256 digest. Stored as raw bytes; serialized as 64 lowercase hex.
+/// A 32-byte digest: blake3-256 unless a content subject (see
+/// `riff-catalog-claims`) names another algorithm for the bytes it addresses.
+/// Stored as raw bytes; serialized as 64 lowercase hex.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Digest([u8; 32]);
 

@@ -32,6 +32,11 @@ impl MetaRecord {
         self
     }
 
+    pub fn push_u64(&mut self, value: u64) -> &mut Self {
+        encode::push_u64(&mut self.bytes, value);
+        self
+    }
+
     pub fn push_digest(&mut self, digest: &Digest) -> &mut Self {
         encode::push_digest(&mut self.bytes, digest);
         self
