@@ -12,7 +12,7 @@
 //! The oracle decides "same unfolding" without hashing: it interns, level by
 //! level, the cut of every unfolding at depth `2 * n_max`, which is deep enough
 //! for any two nodes of graphs with at most `n_max` nodes (the bound
-//! `n + n' - 1` of the design report, `FABLE-B2-UNFOLDING.md` section 2.1). A
+//! `n + n' - 1` of the design note on unfoldings). A
 //! second oracle that builds the cut trees as strings checks it on small
 //! graphs. The per-node `tree` digests of `node_digests` (free keys, one
 //! dimension at a time) are compared with it in both directions:

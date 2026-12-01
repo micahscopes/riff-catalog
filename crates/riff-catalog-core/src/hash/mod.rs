@@ -28,7 +28,7 @@ pub use scoped::{ScopedMutant, set_scoped_mutant};
 
 /// What to compute: a graph, the encoding contract, and which dimensions.
 ///
-/// The dimension set is an execution detail, not part of identity — see the
+/// The dimension set is an execution detail, not part of identity; see the
 /// note on [`HashPolicy`] (invariant I9).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DigestRequest {
@@ -99,7 +99,7 @@ pub struct NodeHashes {
     /// The digests of the component this node belongs to.
     pub component: Option<DimensionDigests>,
     /// Position of the node's component in [`GraphHashes::components`].
-    /// Reporting only — never hashed.
+    /// Reporting only, never hashed.
     pub component_index: u32,
 }
 
@@ -126,7 +126,7 @@ impl LinkRole {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComponentHash {
     /// Position in Tarjan emission order, which is deterministic for a given
-    /// graph. Reporting only — never hashed. A component's index is higher
+    /// graph. Reporting only, never hashed. A component's index is higher
     /// than the index of every component it reaches (see [`ComponentEdge`]).
     pub component_index: u32,
     pub members: Vec<NodeKey>,

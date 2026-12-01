@@ -13,7 +13,7 @@ use crate::subject::Subject;
 use crate::support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
 
 /// A unary, witnessed property of one subject:
-/// `subject attests property P, within scope, on basis, witnessed by W` — the
+/// `subject attests property P, within scope, on basis, witnessed by W`: the
 /// gating direction of invariant I13, and a link with one end. Structural
 /// hashing cannot see "verified-total" or "memory-safe"; attestations carry
 /// such guarantees, and guarantee-bearing queries exclude whatever lacks them.

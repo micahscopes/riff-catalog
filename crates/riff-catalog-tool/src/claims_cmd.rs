@@ -1,7 +1,7 @@
 //! `claim` and `attest`: witnessed assertions over corpus rows.
 //!
 //! Claims are inputs, not discoveries (invariant I11): nothing here checks
-//! that a witness makes sense — `bucket --claims` will merge whatever you
+//! that a witness makes sense: `bucket --claims` will merge whatever you
 //! assert, attributably. `diff` on a claimed-equal pair will still show the
 //! structural disagreement; that contradiction surfacing is the point.
 
@@ -84,7 +84,7 @@ pub fn claim_add(
         }],
     )?;
     println!(
-        "claimed: {} ≅ {} at facet {} ({}){modulo} — claim {}",
+        "claimed: {} ≅ {} at facet {} ({}){modulo}; claim {}",
         left_row.name,
         right_row.name,
         args.facet,
@@ -130,7 +130,7 @@ pub fn attest_add(
         }],
     )?;
     println!(
-        "attested: {} carries `{property}` at facet {} ({}) on basis {basis} — attestation {}",
+        "attested: {} carries `{property}` at facet {} ({}) on basis {basis}; attestation {}",
         subject_row.name,
         args.facet,
         args.mode,
@@ -182,7 +182,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                         claim
                             .note
                             .as_deref()
-                            .map(|note| format!(" — {note}"))
+                            .map(|note| format!(": {note}"))
                             .unwrap_or_default()
                     );
                 }
@@ -207,7 +207,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                         attestation
                             .note
                             .as_deref()
-                            .map(|note| format!(" — {note}"))
+                            .map(|note| format!(": {note}"))
                             .unwrap_or_default()
                     );
                 }
@@ -232,7 +232,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                         link.scope,
                         link.note
                             .as_deref()
-                            .map(|note| format!(" — {note}"))
+                            .map(|note| format!(": {note}"))
                             .unwrap_or_default()
                     );
                 }
@@ -252,7 +252,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                         check
                             .note
                             .as_deref()
-                            .map(|note| format!(" — {note}"))
+                            .map(|note| format!(": {note}"))
                             .unwrap_or_default()
                     );
                 }
