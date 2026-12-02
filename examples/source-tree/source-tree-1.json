@@ -1,0 +1,97 @@
+{
+ "recipe": "source-tree/1",
+ "roots": [
+  "tree.package"
+ ],
+ "single_root": true,
+ "kinds": [
+  {
+   "kind": "tree.package",
+   "fields": [
+    {
+     "name": "name",
+     "dimensions": [
+      "names"
+     ],
+     "value": "text",
+     "occurs": "one"
+    },
+    {
+     "name": "version",
+     "dimensions": [
+      "constants"
+     ],
+     "value": "text",
+     "occurs": "one"
+    }
+   ]
+  },
+  {
+   "kind": "tree.file",
+   "fields": [
+    {
+     "name": "path",
+     "dimensions": [
+      "names"
+     ],
+     "value": "text",
+     "occurs": "one"
+    },
+    {
+     "name": "content",
+     "dimensions": [
+      "constants"
+     ],
+     "value": "bytes",
+     "occurs": "one"
+    }
+   ]
+  },
+  {
+   "kind": "tree.dependency",
+   "fields": [
+    {
+     "name": "name",
+     "dimensions": [
+      "names"
+     ],
+     "value": "text",
+     "occurs": "one"
+    },
+    {
+     "name": "address",
+     "dimensions": [
+      "constants"
+     ],
+     "value": "bytes",
+     "occurs": "one"
+    }
+   ]
+  }
+ ],
+ "children": [
+  {
+   "parents": [
+    "tree.package"
+   ],
+   "label": "file",
+   "children": [
+    "tree.file"
+   ],
+   "shape": "set"
+  },
+  {
+   "parents": [
+    "tree.package"
+   ],
+   "label": "dependency",
+   "children": [
+    "tree.dependency"
+   ],
+   "shape": "set"
+  }
+ ],
+ "edges": [],
+ "acyclic": "children",
+ "keys": "owner = the package name; local = package, file:<path> or dependency:<name>"
+}

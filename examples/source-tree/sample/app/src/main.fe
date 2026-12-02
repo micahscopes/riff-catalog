@@ -1,0 +1,5 @@
+use util::double
+
+fn main() -> u256 {
+    double(21)
+}

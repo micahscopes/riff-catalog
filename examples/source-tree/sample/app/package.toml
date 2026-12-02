@@ -1,0 +1,8 @@
+# The sample application.
+[package]
+name = "app"
+version = "0.1.0"
+description = "A small sample application"
+
+[dependencies]
+util = { path = "../util" }

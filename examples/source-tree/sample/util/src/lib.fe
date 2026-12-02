@@ -1,0 +1,3 @@
+pub fn double(x: u256) -> u256 {
+    x * 2
+}
