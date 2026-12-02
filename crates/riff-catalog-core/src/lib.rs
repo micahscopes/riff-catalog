@@ -6,7 +6,7 @@
 //! "equal at facet F" is equality of the digests for F's dimension subset
 //! ([`FacetAddress::address_digest`]).
 //!
-//! Design invariants (see PLAN.md at the workspace root for the full list):
+//! Design invariants:
 //! - I1: every digest record's header commits to schema version, recipe,
 //!   dimension and keys mode - a bare hash never overclaims.
 //! - I5: in [`Keys::Free`], no node-key-derived bytes influence any
@@ -44,6 +44,7 @@ pub use key::{EntityKey, GraphKey, NodeKey};
 pub use hash::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
 pub use hash::{
     JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_is_exact,
+    graph_address,
     joint_digest, joint_digests, joint_graph, joint_pass, joint_passes, mask_needs_joint, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};

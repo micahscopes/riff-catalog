@@ -707,6 +707,17 @@ pub fn facet_address(
     Ok(FacetAddress::joint(facet.clone(), joint_digest(policy, graph, &facet.dimensions)?))
 }
 
+/// The address of a graph at a facet, in one call: hashes every dimension and
+/// combines the ones the facet keeps.
+///
+/// To ask about several facets of one graph, call [`digest_graph`] once and
+/// [`facet_address`] for each facet; that hashes the graph only once.
+pub fn graph_address(policy: &HashPolicy, graph: &Graph, facet: &Facet) -> Result<Digest, CatalogError> {
+    let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy.clone());
+    let hashes = digest_graph(&request, graph)?.hashes;
+    Ok(facet_address(policy, graph, &hashes, facet)?.address_digest())
+}
+
 /// The joint digest of every set of computed dimensions the mask flags, keyed
 /// by [`dimensions_key`]. Empty for a graph with no flagged pair, which is
 /// nearly every graph. Stored at ingest so that a facet query never needs the

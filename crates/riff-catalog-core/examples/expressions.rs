@@ -5,7 +5,7 @@
 //! Each expression becomes a graph. Every fact in the graph is filed under a
 //! "dimension": operators under `structure`, variable names under `names`,
 //! numbers under `constants`. A graph's address at a "facet" (a chosen set of
-//! dimensions) is equal for two graphs exactly when they agree on those
+//! dimensions) is equal for two graphs that agree on those
 //! dimensions, so one set of hashes answers three different questions.
 
 use riff_catalog_core::{

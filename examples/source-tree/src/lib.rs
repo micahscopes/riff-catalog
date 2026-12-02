@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use riff_catalog_core::{
-    Digest, DigestRequest, Dimension, EntityKey, Facet, Graph, GraphKey, HashPolicy, Keys, Node,
-    NodeKey, RecipeDecl, Value, check_recipe, digest_graph, facet_address,
+    Digest, Dimension, EntityKey, Facet, Graph, GraphKey, HashPolicy, Keys, Node,
+    NodeKey, RecipeDecl, Value, check_recipe,
 };
 
 const MANIFEST: &str = "package.toml";
@@ -102,10 +102,7 @@ fn policy() -> HashPolicy {
 
 fn graph_address(graph: &Graph, facet: fn(riff_catalog_core::PolicyId) -> Facet) -> Result<Digest> {
     let policy = policy();
-    let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy.clone());
-    let hashes = digest_graph(&request, graph)?.hashes;
-    let address = facet_address(&policy, graph, &hashes, &facet(policy.policy_id()))?;
-    Ok(address.address_digest())
+    Ok(riff_catalog_core::graph_address(&policy, graph, &facet(policy.policy_id()))?)
 }
 
 /// Build the graph of `dir`; `stack` holds the packages being built, outermost
