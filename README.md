@@ -16,7 +16,7 @@ in Lean that must agree with the Rust one byte for byte.
 | Question | Where to look |
 |---|---|
 | Are these two pieces of code the same apart from their names? | [`expressions`](crates/riff-catalog-core/examples/expressions.rs) |
-| Is this package the same code as that one, dependencies included, whatever the manifest's formatting? | [`examples/source-tree`](examples/source-tree) |
+| Is this package the same code as that one, dependencies included, whatever the manifest's formatting? | [`examples/source-tree`](examples/source-tree), [notes](docs/source-hashing.md) |
 | What exactly changed between two versions, node by node? | [comparing](docs/comparing.md) |
 | What do two compilers make of the same program, and where do they part? | [comparing](docs/comparing.md), [command line](docs/command-line.md) |
 | Can other data point at one part of a program by a stable address, without changing the program's own representation? | `node_digests` and `scoped_digests` in `riff-catalog-core` |
