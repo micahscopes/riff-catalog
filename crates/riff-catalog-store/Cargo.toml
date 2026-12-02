@@ -1,0 +1,18 @@
+[package]
+name = "riff-catalog-store"
+description = "Storage for riff-catalog units: a directory of JSON-lines files, admission, grouping, comparison and derived units"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+riff-catalog-core.workspace = true
+riff-catalog-align.workspace = true
+riff-catalog-claims.workspace = true
+riff-catalog-view.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true

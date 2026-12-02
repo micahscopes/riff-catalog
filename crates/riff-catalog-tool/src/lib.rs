@@ -1,25 +1,17 @@
-//! riff-catalog-tool: the catalog's operations over declared units and worlds,
-//! as a library and as the recipe-free `riffcat-core` executable.
+//! riff-catalog-tool: the commands of the recipe-free `riffcat-core`
+//! executable, for embedding in another tool, and the executable itself.
 //!
-//! An application (a tool for one kind of artifact) opens a [`Corpus`],
-//! declares its recipes to it, admits the units its producers make
-//! ([`admission`]), and adds the generic commands ([`commands`]) to its own.
-//! A producer in another language writes units as JSON lines and uses
-//! `riffcat-core` directly.
+//! An application adds the generic commands ([`commands`]) to its own, over a
+//! [`Corpus`] from `riff-catalog-store`. A producer in another language writes
+//! units as JSON lines and uses `riffcat-core` directly. The storage modules
+//! are re-exported here under their old paths.
 
-pub mod admission;
-pub mod claims_cmd;
 pub mod commands;
-pub mod corpus;
-pub mod declarations;
-pub mod derive;
-pub mod facet;
-pub mod node_diff;
-pub mod queries;
-pub mod table;
-pub mod view_cmd;
 
-pub use admission::{admit_files, admit_unit, admit_units, emit_unit};
+pub use riff_catalog_store::{
+    admission, claims_cmd, corpus, declarations, derive, facet, node_diff, queries, table, view_cmd,
+};
+
 pub use commands::CoreCommand;
-pub use corpus::Corpus;
-pub use declarations::Declarations;
+pub use riff_catalog_store::{admit_files, admit_unit, admit_units, emit_unit};
+pub use riff_catalog_store::{Corpus, Declarations};

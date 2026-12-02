@@ -323,11 +323,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "riff-catalog-tool"
+name = "riff-catalog-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap",
  "hex",
  "riff-catalog-align",
  "riff-catalog-claims",
@@ -336,6 +335,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "riff-catalog-tool"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "riff-catalog-claims",
+ "riff-catalog-core",
+ "riff-catalog-store",
+ "serde_json",
 ]
 
 [[package]]

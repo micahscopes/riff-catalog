@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use riff_catalog_core::{Dimension, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl, Status, Unit};
-use riff_catalog_tool::admit_units;
-use riff_catalog_tool::corpus::Corpus;
-use riff_catalog_tool::node_diff::build;
+use riff_catalog_store::admit_units;
+use riff_catalog_store::corpus::Corpus;
+use riff_catalog_store::node_diff::build;
 
 const RECIPE: &str = "toy/1";
 
@@ -77,7 +77,7 @@ fn two_worlds(corpus: &Corpus) {
     admit_units(corpus, "right", "batch", &[unit("f", &["add", "mul"]), unit("g", &["mul", "sub"])]).unwrap();
 }
 
-fn rows(outcome: &riff_catalog_tool::node_diff::Outcome) -> Vec<serde_json::Value> {
+fn rows(outcome: &riff_catalog_store::node_diff::Outcome) -> Vec<serde_json::Value> {
     outcome.table.to_json().as_array().unwrap().clone()
 }
 

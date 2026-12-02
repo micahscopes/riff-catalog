@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use riff_catalog_core::{Dimension, EdgeRole, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl, Status, Unit};
-use riff_catalog_tool::admit_units;
-use riff_catalog_tool::corpus::Corpus;
-use riff_catalog_tool::derive::{DeriveArgs, Standing, output_recipe, run};
-use riff_catalog_tool::node_diff::build;
+use riff_catalog_store::admit_units;
+use riff_catalog_store::corpus::Corpus;
+use riff_catalog_store::derive::{DeriveArgs, Standing, output_recipe, run};
+use riff_catalog_store::node_diff::build;
 
 const RECIPE: &str = "toy-prog/1";
 const POPULATION: &str = "toy-prog";
@@ -153,7 +153,7 @@ fn derived_units_are_stored_beside_their_inputs_and_replaced_on_a_second_run() {
     let rows = corpus.graph_rows(&recipe, "batch", None, None).unwrap();
     assert_eq!(rows.len(), 2, "one derived unit per world");
     assert!(rows.iter().all(|row| row.unit == derived("call")));
-    let dependencies = |row: &riff_catalog_tool::corpus::GraphRow| {
+    let dependencies = |row: &riff_catalog_store::corpus::GraphRow| {
         row.graph.edges.iter().filter(|edge| edge.role == EdgeRole::Dependency).count()
     };
     assert!(rows.iter().all(|row| dependencies(row) == 2), "the two call edges became dependencies");
@@ -246,7 +246,7 @@ fn standings(corpus: &Corpus, roles: &[&str]) -> Vec<(String, Standing)> {
         name: None,
         check: true,
     };
-    let mut out: Vec<_> = riff_catalog_tool::derive::standings(corpus, &args)
+    let mut out: Vec<_> = riff_catalog_store::derive::standings(corpus, &args)
         .unwrap()
         .into_iter()
         .map(|unit| (unit.artifact_id.split(':').next().unwrap().to_string(), unit.standing))
@@ -332,7 +332,7 @@ fn a_unit_filter_limits_a_check_without_turning_the_rest_into_orphans() {
     };
     // Three units are derived. The filter keeps the two of population toy-prog,
     // and the third is not reported as having lost its input.
-    let found = riff_catalog_tool::derive::standings(&corpus, &args).unwrap();
+    let found = riff_catalog_store::derive::standings(&corpus, &args).unwrap();
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|unit| unit.name == "p" && unit.standing == Standing::Fresh));
     run(&mut corpus, &args, false).unwrap();

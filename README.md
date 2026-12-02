@@ -266,8 +266,8 @@ field its type does not have is refused in the same way, instead of being read w
 
 ## Use it from Rust
 
-Depend on `riff-catalog-tool`, declare your recipes to a `Corpus`, store units with `admit_units`, and add the
-commands above to your own tool with `#[command(flatten)]`.
+Depend on `riff-catalog-store` for storage: declare your recipes to a `Corpus` and store units with `admit_units`.
+Depend on `riff-catalog-tool` to add the commands above to your own tool with `#[command(flatten)]`.
 
 | Crate | Contents |
 |---|---|
@@ -277,7 +277,8 @@ commands above to your own tool with `#[command(flatten)]`.
 | `riff-catalog-claims` | claims, attestations, links and checks over graph addresses and file contents |
 | `riff-catalog-view` | saved graph transforms |
 | `riff-catalog-align` | pairing the nodes of two graphs by content, and what differs between the pairs |
-| `riff-catalog-tool` | storage, the commands, the `riffcat-core` program |
+| `riff-catalog-store` | storage of units in a corpus directory, admission, grouping, comparison, derived units |
+| `riff-catalog-tool` | the commands, the `riffcat-core` program |
 
 ## Checked twice
 

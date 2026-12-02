@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use riff_catalog_core::{
     Dimension, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl, Status, Unit, write_units,
 };
-use riff_catalog_tool::corpus::{Corpus, Record};
-use riff_catalog_tool::facet::facet_exact_of;
-use riff_catalog_tool::{admit_files, admit_units, emit_unit};
+use riff_catalog_store::corpus::{Corpus, Record};
+use riff_catalog_store::facet::facet_exact_of;
+use riff_catalog_store::{admit_files, admit_units, emit_unit};
 
 const RECIPE: &str = "toy/1";
 
