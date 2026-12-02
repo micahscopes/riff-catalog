@@ -23,7 +23,7 @@ ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ## What it checks
 
 - 12 small test graphs, each hashed with bound keys and with free keys.
-- For each: the hash per bin, the bare-shape hash, and the addresses of four facets.
+- For each: the hash per dimension, the bare-shape hash, and the addresses of four facets.
 - For each node: its own-facts digest, the digest of everything it reaches, its component's digests, and
   its component's position; for each component, its members and digests; and the edges between
   components.
@@ -71,7 +71,7 @@ the layouts agree for every record.
 **Proved:**
 
 - Sorting gives the same result whatever order the input was in. (The hashing sorts before it hashes.)
-- If two graphs agree in every bin of a facet, they agree in every bin of a smaller facet.
+- If two graphs agree in every dimension of a facet, they agree in every dimension of a smaller facet.
 - A fact can be read off a facet address exactly when it agrees on graphs the facet treats as the same.
 
 **Stated, not proved yet:**
@@ -79,7 +79,7 @@ the layouts agree for every record.
 - With free keys, renaming a graph's nodes changes no hash.
 - The colouring step inside the hash stops splitting groups within as many rounds as there are nodes.
 - A group's hash does not depend on the order its members are listed in.
-- The header of every hashed record pins down the recipe, bin and keys mode.
+- The header of every hashed record pins down the recipe, dimension and keys mode.
 
 The unproved ones are written as plain propositions. They assert nothing, so they cannot make anything else
 wrong.

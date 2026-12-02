@@ -2,7 +2,7 @@
 
 Reference for [README.md](README.md): what both implementations compute, what the check compares, the laws, the
 modules and the limits. Words such as recipe, facet and keys are defined in the top-level
-[README](../README.md#words). A digest is a 32-byte BLAKE3 hash.
+[command-line page](../docs/command-line.md#words). A digest is a 32-byte BLAKE3 hash.
 
 ## What is computed
 
@@ -175,7 +175,7 @@ no proof establishes it.
   of the member list, with the same colours and edges. It says nothing about which graphs colour
   refinement can tell apart; there are different graphs it gives the same colours.
 - `HeaderSeparates` (Law 6): two record headers with the same bytes have the same schema version,
-  recipe, bin, keys mode and record tag.
+  recipe, dimension, keys mode and record tag.
 - `CollisionFreeOn inputs`: no two byte strings in `inputs` have the same digest. This is the hash
   assumption, to be taken as a hypothesis about a stated set of inputs. Over all byte strings it is
   false for any hash of fixed size.
