@@ -21,6 +21,7 @@ The first run builds for a few minutes. A passing run ends with:
 ```
 lockstep: 2626 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
+support: 82 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
@@ -61,8 +62,34 @@ cargo test -p riff-catalog-claims --test lean_vectors -- --ignored   # after cha
 cargo test -p riff-catalog-claims --test lean_vectors                # the file is what the code produces
 ```
 
-`scripts/regen-vectors.sh` regenerates both golden files. It is evidence about those 13 records, not a proof that
-the layouts agree for every record.
+`scripts/regen-vectors.sh` regenerates all three golden files. It is evidence about those 13 records, not a proof
+that the layouts agree for every record.
+
+## The support rule and set roots
+
+`Riffcat/Support.lean` is the rule that decides whether the records about a subject support a property
+(`support` in `riff-catalog-claims`), with the reader's `Acceptance`, the `PredicateMatch` and the targets that
+refuting checks point at. `Riffcat/SetRoot.lean` is `set_root`, the merkle root of a set of digests, which scopes
+use for their assumptions and their listed inputs. The `support:` line compares both with Rust, on the cases in
+`golden/support-vectors.json`:
+
+- 64 support cases. Each is a list of evidence records, a predicate match, an acceptance (all four fields,
+  most of them not the default) and a list of checks, with the result Rust computes: supported, unsupported, or
+  refuted by the record with the smallest id. They cover each reason a holding record is not counted (basis,
+  domain, assumptions, and exactness for both proof bases, with and without `exact_bases`); a refuting record
+  winning over a holding one whatever its basis, domain, assumptions or exactness; the smallest id among several
+  refuting records; a refuting check removing a holding record, a refuting record, or one of two; a confirming
+  check, and a check of another kind of record with the same id, changing nothing; and a predicate that differs
+  by name or by definition.
+- 18 set-root cases: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 17 leaves, repeated leaves, one set given in three orders,
+  and leaves that differ only in the first or only in the last byte.
+
+The file is written by an ignored Rust test, and an ordinary test checks that it is current:
+
+```sh
+cargo test -p riff-catalog-claims --test lean_support_vectors -- --ignored   # after changing the rule or set_root
+cargo test -p riff-catalog-claims --test lean_support_vectors                # the file is what the code produces
+```
 
 ## What it does not show
 
@@ -86,6 +113,12 @@ the layouts agree for every record.
 - Sorting gives the same result whatever order the input was in. (The hashing sorts before it hashes.)
 - If two graphs agree in every dimension of a facet, they agree in every dimension of a smaller facet.
 - A fact can be read off a facet address exactly when it agrees on graphs the facet treats as the same.
+- The join law of the support rule (`Riffcat/Laws/Support.lean`): the support of two lists of evidence put
+  together is the join of their supports, for every predicate, acceptance and set of refuted targets. The join
+  is the larger of two results in the order unsupported, supported, refuted, and of two refutations the one with
+  the smaller id. It is associative, commutative and idempotent, with unsupported as identity. So the order of the
+  records, and how a list is cut into batches, cannot change the answer. The proof includes that the byte order
+  on digests is a strict total order.
 
 **Stated, not proved yet:**
 

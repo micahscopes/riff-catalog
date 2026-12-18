@@ -76,7 +76,8 @@ riffcat-core attest list        # claims, attestations, links and checks
 `structure`); a query matches it at the same facet. Links and checks are written by
 programs through the library, for example `corpus.append("links", &[Record::Link { .. }])`. Ids are computed in
 `riff-catalog-claims` with the same encoding as the other records, and the Lean port checks them
-([`lean/`](../lean/README.md)).
+([`lean/`](../lean/README.md)). The Lean port also recomputes the support rule above and `set_root` on recorded cases, and
+proves that the support of two lists of evidence put together is the join of their supports.
 
 Every record carries `schema_version` 3. A corpus that holds a claim, attestation, link or check of another version
 still answers digest queries, but the commands that read those records stop with the file and line and the advice to

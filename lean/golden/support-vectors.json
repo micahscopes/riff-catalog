@@ -1,0 +1,3579 @@
+{
+  "claims_schema_version": 3,
+  "format": 1,
+  "set_root_cases": [
+    {
+      "leaves": [],
+      "name": "empty",
+      "root": "f08def741876e513fdd69273b616a867098217e7564818f7907285da8d423123"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "name": "one_leaf",
+      "root": "d6ef39140b06d2f37af89053ec2b95fef6f9819159dafbe6886e8e8183a1886c"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101"
+      ],
+      "name": "two_leaves",
+      "root": "93f2550c85a6566abcffd12a313e78ec9c4de5d63473de67bac255a8482cdb1e"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "name": "three_leaves",
+      "root": "43f437db51b30c5005b2c6a9b04e17c6c33804117f9ebb0a6a2036549aed2fc0"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303"
+      ],
+      "name": "four_leaves",
+      "root": "3043005eb9aec6d672d0eb419b7c19fc8a65e1212b604cfbaadfc67daef47a46"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404"
+      ],
+      "name": "five_leaves",
+      "root": "415b600a723962d9281a071cf18dc4a62fe37562adc70a04e07a42b8ca74ae7f"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "fe05050505050505050505050505050505050505050505050505050505050505"
+      ],
+      "name": "six_leaves",
+      "root": "1f26e06e941da958eadf61c6c6bedbf5565328d5981f0227d80244bef6ffde9c"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "fe05050505050505050505050505050505050505050505050505050505050505",
+        "9506060606060606060606060606060606060606060606060606060606060606"
+      ],
+      "name": "seven_leaves",
+      "root": "7a28c354c1aec6d3176c7d737f90075f8177cce399000c13746e7263dd936ea8"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "fe05050505050505050505050505050505050505050505050505050505050505",
+        "9506060606060606060606060606060606060606060606060606060606060606",
+        "2c07070707070707070707070707070707070707070707070707070707070707"
+      ],
+      "name": "eight_leaves",
+      "root": "25b59c3791c7bf2012000d9759861b85055ba4a9e282f5a626005a8eec490845"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "fe05050505050505050505050505050505050505050505050505050505050505",
+        "9506060606060606060606060606060606060606060606060606060606060606",
+        "2c07070707070707070707070707070707070707070707070707070707070707",
+        "c308080808080808080808080808080808080808080808080808080808080808"
+      ],
+      "name": "nine_leaves",
+      "root": "08d9037f85b1286029054f0f82ae066a33ad2f728a849b30aecac3415c494424"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "fe05050505050505050505050505050505050505050505050505050505050505",
+        "9506060606060606060606060606060606060606060606060606060606060606",
+        "2c07070707070707070707070707070707070707070707070707070707070707",
+        "c308080808080808080808080808080808080808080808080808080808080808",
+        "5a09090909090909090909090909090909090909090909090909090909090909",
+        "f10a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+        "880b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        "1f0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+        "b60d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+        "4d0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+        "e40f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "7b10101010101010101010101010101010101010101010101010101010101010"
+      ],
+      "name": "seventeen_leaves",
+      "root": "57e04313465f725e70cbc656634ec30a4c79e9824454f33070829d59707f2ca5"
+    },
+    {
+      "leaves": [
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "d003030303030303030303030303030303030303030303030303030303030303"
+      ],
+      "name": "duplicate_leaves",
+      "root": "5c7e4fa25fd09aaf8628b421ec04e14aff80dcb55ad1987d516516f1f4f59f21"
+    },
+    {
+      "leaves": [
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "6704040404040404040404040404040404040404040404040404040404040404"
+      ],
+      "name": "one_leaf_repeated",
+      "root": "9f1ef9cb6f82cea6bc167f15d3343812826cb0e46663a6e5233a62eca2e25b60"
+    },
+    {
+      "leaves": [
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "6704040404040404040404040404040404040404040404040404040404040404"
+      ],
+      "name": "five_leaves_in_order",
+      "root": "415b600a723962d9281a071cf18dc4a62fe37562adc70a04e07a42b8ca74ae7f"
+    },
+    {
+      "leaves": [
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "a201010101010101010101010101010101010101010101010101010101010101",
+        "0b00000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "name": "five_leaves_reversed",
+      "root": "415b600a723962d9281a071cf18dc4a62fe37562adc70a04e07a42b8ca74ae7f"
+    },
+    {
+      "leaves": [
+        "3902020202020202020202020202020202020202020202020202020202020202",
+        "6704040404040404040404040404040404040404040404040404040404040404",
+        "0b00000000000000000000000000000000000000000000000000000000000000",
+        "d003030303030303030303030303030303030303030303030303030303030303",
+        "a201010101010101010101010101010101010101010101010101010101010101"
+      ],
+      "name": "five_leaves_rotated",
+      "root": "415b600a723962d9281a071cf18dc4a62fe37562adc70a04e07a42b8ca74ae7f"
+    },
+    {
+      "leaves": [
+        "44444444444444444444444444444444444444444444444444444444444444fe",
+        "4444444444444444444444444444444444444444444444444444444444444402",
+        "4444444444444444444444444444444444444444444444444444444444444480",
+        "4444444444444444444444444444444444444444444444444444444444444400"
+      ],
+      "name": "leaves_that_differ_in_the_last_byte",
+      "root": "52b3228d11fb1c9a831b554a80ffeae298afb5edb54388f081b29fe934f1805d"
+    },
+    {
+      "leaves": [
+        "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f001",
+        "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f01",
+        "8080808080808080808080808080808080808080808080808080808080808001"
+      ],
+      "name": "leaves_that_differ_in_the_first_byte",
+      "root": "0da527924f443ecfa428280de3d4ce77faddfe1eeac6dcfce0f1992d86837d6d"
+    }
+  ],
+  "support_cases": [
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "no_records",
+      "records": [],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_proof_exact",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "holds_proof_inexact_is_not_counted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_proof_with_evaluation_exact",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "holds_proof_with_evaluation_inexact_is_not_counted",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_test_inexact",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_run_inexact",
+      "records": [
+        {
+          "basis": "run",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": []
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_proof_inexact_with_no_exact_bases",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": []
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_proof_with_evaluation_inexact_with_no_exact_bases",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_proof_inexact_when_only_evaluation_needs_exactness",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "holds_proof_with_evaluation_inexact_when_only_evaluation_needs_exactness",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "test"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "holds_test_inexact_when_test_needs_exactness",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "test"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "holds_test_exact_when_test_needs_exactness",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "basis_not_accepted",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "no_bases_accepted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "test"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "one_basis_of_two_accepted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "first_holding_record_not_counted_second_is",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "listed_domain_not_accepted_by_default",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": {
+              "listed": {
+                "count": 2,
+                "root": "494f07137828647e5f8ec9805ed03cc499ec879189a53b5a8ad2591e5873d51d"
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "listed"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "listed_domain_accepted",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": {
+              "listed": {
+                "count": 2,
+                "root": "494f07137828647e5f8ec9805ed03cc499ec879189a53b5a8ad2591e5873d51d"
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "generated"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "generated_domain_accepted",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": {
+              "generated": {
+                "count": 100,
+                "generator": "5555555555555555555555555555555555555555555555555555555555555555",
+                "seed": 7
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "listed"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "every_input_not_accepted_when_only_listed_is",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "no_domains_accepted",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all",
+          "listed",
+          "generated"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "generated_domain_accepted_among_all_three",
+      "records": [
+        {
+          "basis": "run",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": {
+              "generated": {
+                "count": 100,
+                "generator": "5555555555555555555555555555555555555555555555555555555555555555",
+                "seed": 7
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "assumptions_not_assumed",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809"
+        ],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "assumptions_assumed",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "efe9923857cff50782f7bcbcc385ff7697a3f8a9fc58e81790a12bb3c8a889a7"
+        ],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "other_assumptions_assumed",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+          "efe9923857cff50782f7bcbcc385ff7697a3f8a9fc58e81790a12bb3c8a889a7"
+        ],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "assumptions_assumed_among_two",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809"
+        ],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "unconditional_record_with_assumed_roots_listed",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809"
+        ],
+        "bases": [
+          "proof_with_evaluation"
+        ],
+        "domains": [
+          "listed"
+        ],
+        "exact_bases": []
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "all_four_fields_set",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": {
+              "listed": {
+                "count": 3,
+                "root": "5151515151515151515151515151515151515151515151515151515151515151"
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [
+          "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809"
+        ],
+        "bases": [
+          "proof_with_evaluation"
+        ],
+        "domains": [
+          "listed"
+        ],
+        "exact_bases": [
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "all_four_fields_set_but_exactness_required",
+      "records": [
+        {
+          "basis": "proof_with_evaluation",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": {
+              "listed": {
+                "count": 3,
+                "root": "5151515151515151515151515151515151515151515151515151515151515151"
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "refuted_alone",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_wins_over_holds",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_before_holds_in_the_list",
+      "records": [
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_blocks_though_its_basis_is_not_accepted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "run",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_blocks_though_its_domain_is_not_accepted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": {
+              "listed": {
+                "count": 2,
+                "root": "494f07137828647e5f8ec9805ed03cc499ec879189a53b5a8ad2591e5873d51d"
+              }
+            }
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_blocks_though_its_assumptions_are_not_assumed",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": "db05588a9aca07afd5cad536d5d4a3f31520557e61f276f4b6f9f62325687809",
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuted_blocks_though_its_subject_is_inexact",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "proof",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [],
+        "domains": [],
+        "exact_bases": []
+      },
+      "checks": [],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "refuted_alone_with_nothing_accepted",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "two_refuting_records_smallest_id_listed_second",
+      "records": [
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "two_refuting_records_smallest_id_listed_first",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444402",
+        "support": "refuted"
+      },
+      "name": "two_refuting_records_ids_differ_in_the_last_byte",
+      "records": [
+        {
+          "basis": "test",
+          "id": "44444444444444444444444444444444444444444444444444444444444444fe",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "test",
+          "id": "4444444444444444444444444444444444444444444444444444444444444402",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "three_refuting_records_and_a_holding_one",
+      "records": [
+        {
+          "basis": "test",
+          "id": "3030303030303030303030303030303030303030303030303030303030303030",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "proof",
+          "id": "0505050505050505050505050505050505050505050505050505050505050505",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "run",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "refuting_check_removes_the_holding_record",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "2020202020202020202020202020202020202020202020202020202020202020",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "refuting_check_removes_the_refuting_record",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuting_check_removes_one_of_two_refuting_records",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refuting_check_removes_the_holding_record_beside_a_refuting_one",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "refuting_check_removes_one_of_two_holding_records",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        },
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "2020202020202020202020202020202020202020202020202020202020202020",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "refuting_checks_remove_both_holding_records",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "holds",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "confirming_check_changes_nothing_for_a_refuting_record",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "holds",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "confirming_check_changes_nothing_for_a_holding_record",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "holds",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        },
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "confirming_check_does_not_undo_a_refuting_check",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "link",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        },
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "claim",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "check_of_another_kind_with_the_same_id_changes_nothing",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "link",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "check_of_a_link_removes_a_link_record",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "link",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "1010101010101010101010101010101010101010101010101010101010101010",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "id": "1010101010101010101010101010101010101010101010101010101010101010",
+        "support": "refuted"
+      },
+      "name": "check_of_an_attestation_leaves_a_link_record_with_the_same_id",
+      "records": [
+        {
+          "basis": "test",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "link",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "9999999999999999999999999999999999999999999999999999999999999999",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "check_of_an_unknown_id_changes_nothing",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [
+        {
+          "checker": "riffcat-runner/rerun",
+          "note": null,
+          "schema_version": 3,
+          "target": "4444444444444444444444444444444444444444444444444444444444444402",
+          "target_kind": "attestation",
+          "verdict": "refuted",
+          "witness": {
+            "kind": "rerun/1",
+            "payload": []
+          }
+        }
+      ],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "check_ids_differing_in_the_last_byte_are_different_records",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "4444444444444444444444444444444444444444444444444444444444444401",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "other_property_name_is_ignored",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/other-property"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "refutation_of_another_property_name_does_not_block",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/other-property"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "by_name_every_definition_counts",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6161616161616161616161616161616161616161616161616161616161616161",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "definition_mismatch_is_ignored",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6161616161616161616161616161616161616161616161616161616161616161",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "definition_match_counts",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "supported"
+      },
+      "name": "refutation_of_another_definition_does_not_block_a_defined_reader",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6161616161616161616161616161616161616161616161616161616161616161",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "id": "2020202020202020202020202020202020202020202020202020202020202020",
+        "support": "refuted"
+      },
+      "name": "refutation_of_another_definition_blocks_a_reader_by_name",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        },
+        {
+          "basis": "test",
+          "id": "2020202020202020202020202020202020202020202020202020202020202020",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6161616161616161616161616161616161616161616161616161616161616161",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": false,
+          "verdict": "refuted"
+        }
+      ],
+      "wanted": {
+        "definition": null,
+        "name": "equivm/spec-run-obs"
+      }
+    },
+    {
+      "acceptance": {
+        "assumed_roots": [],
+        "bases": [
+          "proof",
+          "proof_with_evaluation",
+          "test",
+          "run"
+        ],
+        "domains": [
+          "all"
+        ],
+        "exact_bases": [
+          "proof",
+          "proof_with_evaluation"
+        ]
+      },
+      "checks": [],
+      "expected": {
+        "support": "unsupported"
+      },
+      "name": "definition_wanted_with_the_wrong_name",
+      "records": [
+        {
+          "basis": "proof",
+          "id": "1010101010101010101010101010101010101010101010101010101010101010",
+          "kind": "attestation",
+          "predicate": {
+            "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+            "name": "equivm/spec-run-obs"
+          },
+          "scope": {
+            "assumptions": null,
+            "domain": "all"
+          },
+          "subject_exact": true,
+          "verdict": "holds"
+        }
+      ],
+      "wanted": {
+        "definition": "6060606060606060606060606060606060606060606060606060606060606060",
+        "name": "equivm/other-property"
+      }
+    }
+  ]
+}

@@ -68,7 +68,8 @@ lake exe check   # runs the comparison
 
 `lean/` is the library package `riffcat` (the audited part). The check program, `check/Main.lean`, is a second Lake
 package in `lean/check/` that requires the library from `..`. Run `lake exe check` from `lean/check/`: it reads
-`../golden/vectors.json` and `../golden/claims-vectors.json` relative to the current directory. Both packages pin
+`../golden/vectors.json`, `../golden/claims-vectors.json` and `../golden/support-vectors.json` relative to the current
+directory. Both packages pin
 the toolchain in their own `lean-toolchain` file (currently Lean 4.36.0).
 It prints the failing comparisons and exits with status 1 if any fails. A passing run ends with:
 
@@ -77,11 +78,12 @@ BLAKE3 self-KATs: PASS (all baked vectors)
 
 lockstep: 2626 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
+support: 82 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-2626 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
-its own count, so it does not move the lockstep one.
+2626 is the count on this tree. It changes when the test graphs or the comparisons change. The claims and support
+lines have their own counts, so they do not move the lockstep one.
 
 ## What the check covers
 
@@ -173,19 +175,44 @@ reproducing the Rust emission order.
 
 Not compared: the final colour of each component member, which Rust reports for debugging and Lean does not
 keep. Also not compared, and with no Lean counterpart: units and JSON reading and writing, recipe
-declarations, indexes, set roots, and `ArtifactRef` URIs. Of the claims crate only the ids are ported, see
+declarations, indexes, and `ArtifactRef` URIs. Of the claims crate the ids and the support rule are ported, see
 below.
+
+### The `support:` line
+
+`golden/support-vectors.json` holds 82 cases, one check each, compared on a line of their own after `claims:`.
+The check reads each case, recomputes it and compares the Lean result with the one Rust wrote.
+
+| Compared | Checks |
+| --- | --- |
+| `support` over a list of evidence records, a predicate match, an acceptance and a list of checks | 64 |
+| `set_root` over a list of leaves | 18 |
+| total | 82 |
+
+A support case holds the records as `kind`, `id`, `predicate`, `scope`, `verdict`, `basis` and `subject_exact`; the
+predicate match as a name and an optional definition digest; the acceptance as its four sets
+(`assumed_roots`, `domains`, `bases`, `exact_bases`); the checks as the records Rust writes to JSON; and the result
+as `supported`, `unsupported` or `refuted` with the id Rust reports. The behaviours are listed in the README. The
+set-root cases hold 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 17 leaves (so that levels with an odd count at several
+heights occur), a list with repeated leaves, one set of five leaves in three orders, and leaves that differ only in
+the first or only in the last byte (so the sort has to read the whole digest). The leaves are 32-byte digests whose
+first bytes are not in ascending order.
+
+The support cases are written by `support_cases()` in
+`crates/riff-catalog-claims/tests/lean_support_vectors.rs`, and the ids and records in them are made up for the
+case, not taken from a corpus. The file begins with `format` (1) and `claims_schema_version` (3); the check refuses
+a file written for another claims schema version.
 
 ## Laws
 
-`Riffcat/Laws.lean` and `Riffcat/Laws/Sorting.lean` contain `theorem`s, which Lean has checked, and
+`Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean` and `Riffcat/Laws/Support.lean` contain `theorem`s, which Lean has checked, and
 named propositions (`def ... : Prop`), which say what is expected to hold and are not proved. A
 proposition asserts nothing; the files contain no `axiom`. `lake exe check` does not use these
 files; `lake build` compiles them. The law numbers are the section headings in `Laws.lean`.
 
 ### Proved
 
-`#print axioms` for every theorem in the two files lists only `propext` and `Quot.sound`, or
+`#print axioms` for every theorem in the three files lists only `propext` and `Quot.sound`, or
 nothing. None of them depends on `sorryAx`.
 
 - `isort_perm_invariant` (Law 1, `Sorting.lean`): insertion sort (`isort`) with a total, transitive,
@@ -198,6 +225,21 @@ nothing. None of them depends on `sorryAx`.
   they agree on every dimension of any sublist.
 - `facet_refinement_projection` (Law 2): then the lists of (dimension, digest) pairs over the
   sublist are equal.
+- The join law of the support rule (`Laws/Support.lean`), stated for the Lean `support`, not for a model of it:
+
+  ```lean
+  theorem support_append (xs ys : List Evidence) (w : PredicateMatch) (a : Acceptance) (r : RefutedTargets) :
+      support (xs ++ ys) w a r = Support.join (support xs w a r) (support ys w a r)
+  ```
+
+  `Support.join` is the larger of two results in the order unsupported, supported, refuted, and of two refuted
+  results the one with the smaller id (Rust `Ord::min` on the digest). `Support.join_assoc`, `join_comm`,
+  `join_idem`, `join_unsupported_left` and `join_unsupported_right` say that it is associative, commutative and
+  idempotent with unsupported as identity. The proof goes through `Tally.foldl_eq` (a fold from any state equals
+  that state combined with the fold from the empty state) and `Digest.min_assoc`, `min_comm` and `min_idem`. Those
+  need the byte order to be a strict total order, which is proved for all byte arrays and not only for 32-byte
+  digests: `bytesLt_eq_lexLt` (the executed `bytesLt` is the lexicographic order on the byte lists), then
+  `lexLt_asymm`, `lexLt_trans` and `lexLt_trichotomy`. Nothing is assumed about the order.
 - `transport_factors` (Law 3): a function on digest maps that gives equal results for maps that
   agree on the dimensions of a facet factors through the quotient by "agree on those dimensions"
   (`Quot.lift`). The proof is `rfl`.
@@ -249,7 +291,10 @@ After a change to the Rust digest code, regenerate the file and run the check. A
 digests means the encoding changed; `crates/riff-catalog-core/tests/golden.rs` states that this
 requires a `SCHEMA_VERSION` bump, which `Riffcat/Policy.lean` must follow.
 
-The script also runs `cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
+The script also runs `cargo test -p riff-catalog-claims --test lean_support_vectors -- --ignored`, which rewrites
+`lean/golden/support-vectors.json` (see "The `support:` line"), and an ordinary test,
+`committed_support_vectors_are_current`, fails when that file is stale. It also runs
+`cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
 `lean/golden/claims-vectors.json`: 13 records of the claims crate, each as Rust writes it to JSON, with the id
 Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `check/Main.lean` decodes each
 record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 6 links, 2
@@ -282,15 +327,17 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Hash/GraphDigest.lean` | `hash/graph_digest.rs` (step 3; `isDiscrete` is `is_discrete`) |
 | `Riffcat/Reference.lean` | `reference.rs` (including `Address`); parts of `hash/mod.rs` (`needs_joint`, `facet_address`, `facet_exact`, `facet_address_with_exactness`, `graph_address_with_exactness`) |
 | `Riffcat/Claims.lean` | `crates/riff-catalog-claims/src/{subject,scope,link,check,attest,claim}.rs`: the id functions only |
+| `Riffcat/Support.lean` | `crates/riff-catalog-claims/src/support.rs` (`support`, `Support`, `PredicateMatch`, `RefutedTargets`, `Evidence`) and `Acceptance` (with `default` and `accepts`) and `DomainKind` from `scope.rs`; `Digest::min` from `Ord` on `Digest` |
+| `Riffcat/SetRoot.lean` | `root.rs` (`set_root`) |
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
 | `Riffcat/Hash/Blake3Test.lean` | none |
-| `Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean` | none |
-| `check/Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_vectors.rs` |
+| `Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean`, `Riffcat/Laws/Support.lean` | none |
+| `check/Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs`, `crates/riff-catalog-claims/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_support_vectors.rs` |
 | `Riffcat.lean` | none |
 
 Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `unit.rs`, `error.rs`,
 `serde_pairs.rs`; in `hash/mod.rs`, `DigestRequest`, `check_acyclic` and `check_recipe`; in
-`reference.rs`, `ArtifactRef`; and `index.rs`, `meta.rs`, `root.rs`. The Lean `Facet`,
+`reference.rs`, `ArtifactRef`; and `index.rs` and `meta.rs`. The Lean `Facet`,
 `FacetAddress`, `AddressValue` and `Address` are in `Reference.lean`, together with the `needs_joint`,
 `facet_address`, `facet_exact` and `*_with_exactness` functions that `hash/mod.rs` defines. The plain
 `graph_address` (which returns only the digest) has no Lean counterpart; `graphAddressWithExactness` is the
@@ -304,11 +351,18 @@ one-call function.
 - `check/Main.lean` is the check program and contains its own small JSON reader. It lives in its own package so
   that the library alone can be audited.
 - `Claims.lean` ports the identity of a record, not the record's other behavior: the gate, the closure, the
-  loaders and the JSON form are not ported, and the display-only fields are left out.
+  loaders and the JSON form are not ported, and the display-only fields are left out. `Support.lean` adds the
+  support rule, which is the one place the gate and the status of links read their records; the sets of
+  `Acceptance` and `RefutedTargets` are lists, and `AttestationSet::support_for` and `gate` (which choose the
+  records of one subject) are not ported.
+- `SetRoot.lean` sorts with `sortArray` and removes repeats from the sorted list, where Rust collects the leaves
+  into a `BTreeSet`; the loop `while level.len() > 1` runs on a fuel of the number of leaves, which is enough
+  because every round of two or more nodes at least halves it, rounded up.
 - The check uses `check/Main.lean`, `Core`, `Sort`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
-  `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Hash/Blake3` and `Hash/Blake3Test`.
+  `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Support`, `SetRoot`, `Hash/Blake3` and
+  `Hash/Blake3Test`.
 - The Rust cycle check (`hash/acyclic.rs`) has no Lean counterpart.
-- `Laws.lean` and `Laws/Sorting.lean` are imported by `Riffcat.lean`, not by the check.
+- `Laws.lean`, `Laws/Sorting.lean` and `Laws/Support.lean` are imported by `Riffcat.lean`, not by the check.
 
 ## Auditing the library
 
@@ -339,6 +393,9 @@ a fuel argument, text is compared and joined as UTF-8 bytes, and the one sort is
   are not a proof for all records. A basis or verdict string that no vector uses would go unchecked; the
   vectors use all four bases and both verdicts. The check vector points at a link, so the spellings `claim` and
   `attestation` of a check target are not exercised in Lean.
+- The support and set-root cases are 82 chosen inputs, with ids and records made up for each case. They show that
+  Lean and Rust agree on those inputs and on each branch of the rule they were written for; the join law is the
+  statement about all inputs. `set_root` is checked up to 17 leaves.
 - The check compares Lean with the committed `vectors.json`, not with a running Rust engine. It
   does not read the file's `schema_version` or `magic` entries. The other half is a Rust test,
   `the_committed_lean_vectors_are_what_the_engine_produces` in

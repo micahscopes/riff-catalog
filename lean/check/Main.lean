@@ -27,6 +27,13 @@ as the Rust code writes it to JSON, recomputes its id with `Riffcat.Claims`, and
 compares. That is reported on a line of its own, `claims: N checks PASS, M FAIL`,
 so the lockstep count above is unchanged.
 
+Then reads `lean/golden/support-vectors.json` (written by
+`crates/riff-catalog-claims/tests/lean_support_vectors.rs`): support cases (a list of
+evidence records, a predicate match, an acceptance and a list of checks, with the
+result of the Rust `support`) and set-root cases (a list of leaves with the Rust
+`set_root`). Each case is recomputed with `Riffcat.Claims.support` or `Riffcat.setRoot`
+and compared. That is reported on a third line, `support: N checks PASS, M FAIL`.
+
 Exit code is nonzero on any mismatch, so this doubles as a CI gate.
 -/
 
@@ -36,6 +43,8 @@ import Riffcat.Encode
 import Riffcat.Hash
 import Riffcat.Reference
 import Riffcat.Claims
+import Riffcat.Support
+import Riffcat.SetRoot
 import Riffcat.Hash.Blake3
 import Riffcat.Hash.Blake3Test
 
@@ -502,6 +511,78 @@ def claimsChecks (json : Json.Value) : IO Counters := do
     c ← check c s!"claims vector {name}" mismatch
   return c
 
+/-! ## Support and set roots: `golden/support-vectors.json` -/
+
+private def decodeEvidence (v : Json.Value) : Except String Evidence := do
+  let some kind := CheckTarget.parse (v.field "kind").asStr!
+    | throw s!"unknown record kind {(v.field "kind").asStr!}"
+  return { kind := kind
+           id := ← digestOfHex (v.field "id").asStr!
+           predicate := ← decodePredicate (v.field "predicate")
+           scope := ← decodeScope (v.field "scope")
+           verdict := ← decodeVerdict (v.field "verdict")
+           basis := ← decodeBasis (v.field "basis")
+           subjectExact := (v.field "subject_exact").asBool! }
+
+private def decodeWanted (v : Json.Value) : Except String PredicateMatch := do
+  let definition ← match v.field "definition" with
+    | .null => pure none
+    | x => some <$> digestOfHex x.asStr!
+  return { name := (v.field "name").asStr!, definition := definition }
+
+private def decodeAcceptance (v : Json.Value) : Except String Acceptance := do
+  let bases (key : String) : Except String (List Basis) :=
+    (v.field key).asArr!.toList.mapM decodeBasis
+  let domains ← (v.field "domains").asArr!.toList.mapM fun d =>
+    match DomainKind.parse d.asStr! with
+    | some kind => pure kind
+    | none => throw s!"unknown domain kind {d.asStr!}"
+  return { assumedRoots := ← (v.field "assumed_roots").asArr!.toList.mapM fun r => digestOfHex r.asStr!
+           domains := domains
+           bases := ← bases "bases"
+           exactBases := ← bases "exact_bases" }
+
+/-- What a support case expects, in the form `Support.render` prints. -/
+private def expectedSupport (v : Json.Value) : String :=
+  match (v.field "support").asStr! with
+  | "refuted" => s!"refuted {(v.field "id").asStr!}"
+  | other => other
+
+/-- One check per support case: Lean's `support` over the decoded inputs equals
+the Rust result. -/
+private def supportCase (case : Json.Value) : Option String :=
+  match (do
+    let records ← (case.field "records").asArr!.toList.mapM decodeEvidence
+    let wanted ← decodeWanted (case.field "wanted")
+    let accept ← decodeAcceptance (case.field "acceptance")
+    let checks ← (case.field "checks").asArr!.toList.mapM decodeCheck
+    return support records wanted accept (RefutedTargets.fromChecks checks) : Except String Support) with
+  | .error e => some s!"ERROR {e}"
+  | .ok got =>
+    let want := expectedSupport (case.field "expected")
+    if got.render == want then none else some s!"expected {want} got {got.render}"
+
+/-- One check per set-root case: Lean's `setRoot` equals the Rust root. -/
+private def setRootCase (case : Json.Value) : Option String :=
+  match (case.field "leaves").asArr!.toList.mapM (fun l => digestOfHex l.asStr!) with
+  | .error e => some s!"ERROR {e}"
+  | .ok leaves =>
+    let got := (setRoot leaves).toHex
+    let want := (case.field "root").asStr!
+    if got == want then none else some s!"expected {want} got {got}"
+
+def supportChecks (json : Json.Value) : IO Counters := do
+  let mut c : Counters := {}
+  let fileVersion := (json.field "claims_schema_version").asInt!
+  if fileVersion != (CLAIMS_SCHEMA_VERSION.toNat : Int) then
+    c ← check c "support schema version"
+      (some s!"the vectors are for version {fileVersion}, Lean mirrors {CLAIMS_SCHEMA_VERSION}")
+  for case in (json.field "support_cases").asArr! do
+    c ← check c s!"support case {(case.field "name").asStr!}" (supportCase case)
+  for case in (json.field "set_root_cases").asArr! do
+    c ← check c s!"set_root case {(case.field "name").asStr!}" (setRootCase case)
+  return c
+
 partial def main : IO UInt32 := do
   let path := "../golden/vectors.json"
   let text ← IO.FS.readFile path
@@ -783,7 +864,15 @@ partial def main : IO UInt32 := do
   let k ← claimsChecks claimsJson
   IO.println s!"claims: {k.pass} checks PASS, {k.fail} FAIL"
 
-  if c.fail == 0 && k.fail == 0 then
+  -- 6. support rule and set roots (a third file and a third count)
+  let supportText ← IO.FS.readFile "../golden/support-vectors.json"
+  let supportJson ← match Json.parse supportText with
+    | .ok v => pure v
+    | .error e => do IO.eprintln s!"support JSON parse error: {e}"; return 1
+  let sv ← supportChecks supportJson
+  IO.println s!"support: {sv.pass} checks PASS, {sv.fail} FAIL"
+
+  if c.fail == 0 && k.fail == 0 && sv.fail == 0 then
     IO.println "ALL GREEN: Lean spec matches the Rust corpus byte for byte."
     return 0
   else
