@@ -307,7 +307,7 @@ fn committed_claims_vectors_are_current() {
     assert!(
         committed == rendered(),
         "lean/golden/claims-vectors.json is stale: run `cargo test -p riff-catalog-claims \
-         --test lean_vectors -- --ignored` and then `(cd lean && lake exe check)`"
+         --test lean_vectors -- --ignored` and then `(cd lean/check && lake exe check)`"
     );
 }
 

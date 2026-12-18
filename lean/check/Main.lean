@@ -494,7 +494,7 @@ def claimsChecks (json : Json.Value) : IO Counters := do
   return c
 
 partial def main : IO UInt32 := do
-  let path := "golden/vectors.json"
+  let path := "../golden/vectors.json"
   let text ← IO.FS.readFile path
   let json ← match Json.parse text with
     | .ok v => pure v
@@ -698,7 +698,7 @@ partial def main : IO UInt32 := do
   IO.println s!"lockstep: {c.pass} checks PASS, {c.fail} FAIL"
 
   -- 5. claims record ids (a separate file and a separate count)
-  let claimsText ← IO.FS.readFile "golden/claims-vectors.json"
+  let claimsText ← IO.FS.readFile "../golden/claims-vectors.json"
   let claimsJson ← match Json.parse claimsText with
     | .ok v => pure v
     | .error e => do IO.eprintln s!"claims JSON parse error: {e}"; return 1

@@ -21,8 +21,3 @@ package «riffcat» where
 lean_lib «Riffcat» where
   -- Globs the umbrella `Riffcat` module and every module under Riffcat/.
   globs := #[.andSubmodules `Riffcat]
-
-/-- Reads `lean/golden/vectors.json`, recomputes every digest, and diffs against
-the Rust-produced expectations. Run with `lake exe check`. -/
-lean_exe «check» where
-  root := `Main

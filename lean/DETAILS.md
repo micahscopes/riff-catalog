@@ -53,11 +53,14 @@ addresses begin with `riffcat`, the schema version and a tag.
 ```sh
 cd lean
 lake build       # builds the library: every module under Riffcat/, including the laws
+cd check
 lake exe check   # runs the comparison
 ```
 
-Run `lake exe check` from `lean/`: it reads `golden/vectors.json` and `golden/claims-vectors.json` relative to the
-current directory.
+`lean/` is the library package `riffcat` (the audited part). The check program, `check/Main.lean`, is a second Lake
+package in `lean/check/` that requires the library from `..`. Run `lake exe check` from `lean/check/`: it reads
+`../golden/vectors.json` and `../golden/claims-vectors.json` relative to the current directory. Both packages pin
+the toolchain in their own `lean-toolchain` file (currently Lean 4.36.0).
 It prints the failing comparisons and exits with status 1 if any fails. A passing run ends with:
 
 ```
@@ -195,7 +198,7 @@ The script runs, from the repository root,
 `cargo test -p riff-catalog-core --test lean_vectors -- --ignored --nocapture`, which rewrites
 `lean/golden/vectors.json`. The test graphs are defined in `corpus()` in
 `crates/riff-catalog-core/tests/lean_vectors.rs`. Each graph is written to the file as a list of
-build operations (`node`, `field`, `child`, `edge`), which `Main.lean` replays to rebuild the graph.
+build operations (`node`, `field`, `child`, `edge`), which `check/Main.lean` replays to rebuild the graph.
 For each policy the file also holds the digests listed in the table above, and it holds the BLAKE3
 values computed by the `blake3` crate.
 
@@ -206,7 +209,7 @@ requires a `SCHEMA_VERSION` bump, which `Riffcat/Policy.lean` must follow.
 
 The script also runs `cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
 `lean/golden/claims-vectors.json`: 13 records of the claims crate, each as Rust writes it to JSON, with the id
-Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `Main.lean` decodes each
+Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `check/Main.lean` decodes each
 record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 6 links, 2
 attestations, 1 check and 1 claim; one link (`link_encoding_edge_cases`) holds what the others do not reach: a
 joint address, a media name of 2-byte and 3-byte characters, an empty witness payload, and a seed and a count above
@@ -240,7 +243,7 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
 | `Riffcat/Hash/Blake3Test.lean` | none |
 | `Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean` | none |
-| `Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_vectors.rs` |
+| `check/Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_vectors.rs` |
 | `Riffcat.lean` | none |
 
 Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `unit.rs`, `error.rs`,
@@ -254,14 +257,36 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
   each goes to a lower component index.
 - `Hash/Blake3.lean` is unkeyed 32-byte BLAKE3 only. `Hash/Blake3Test.lean` holds the 8 baked
   values (input lengths 0, 1, 64, 1023, 1024, 1025, 2048, 2049).
-- `Main.lean` is the check program and contains its own small JSON reader.
+- `check/Main.lean` is the check program and contains its own small JSON reader. It lives in its own package so
+  that the library alone can be audited.
 - `Claims.lean` ports the identity of a record, not the record's other behavior: the gate, the closure, the
   loaders and the JSON form are not ported, and the display-only fields are left out.
-- The check uses `Main`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
+- The check uses `check/Main.lean`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
   `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Hash/Blake3` and `Hash/Blake3Test`.
 - `Hash/Acyclic.lean` has a cycle check. No module imports it and the check does not use it;
   `lake build` compiles it because the library includes every module under `Riffcat/`.
 - `Laws.lean` and `Laws/Sorting.lean` are imported by `Riffcat.lean`, not by the check.
+
+## Auditing the library
+
+`scripts/check_axioms.lean` audits the compiled library (`lake build` first, then, from `lean/`:
+`lake env lean --run scripts/check_axioms.lean [ROOT]`; `ROOT` defaults to `Riffcat`). It imports every `.olean`
+under `.lake/build/lib/lean` and checks, for every constant stored in those modules:
+
+- the workspace contains only `Riffcat` modules, every source file has a compiled module, and the only other
+  imports are the toolchain's own `Init` modules;
+- no declaration is an `axiom`, `opaque` (which is how `partial def` is stored), `unsafe`, `partial`,
+  `noncomputable`, `@[implemented_by]`, `@[extern]` or `@[csimp]`;
+- a proposition depends on no axiom beyond `propext` and `Quot.sound`, and any other declaration, proofs inside
+  it included, depends on no axiom at all;
+- no declaration refers to `Lean.Loop` or its `ForIn` instance. A `while` or `repeat` loop elaborates to
+  `Lean.Loop.forIn`, whose inner loop is an opaque `Init` function that carries no axiom, so the other checks do
+  not see it. Such a declaration is reported under the tag `[LOOP]`.
+
+Each finding is one `FAIL: [TAG] module: declaration ...` line on standard error, and the exit status is 1 if there
+is any. The library does not pass yet: the reported declarations use `partial def`, `while` loops, array sorts and
+operations whose `Init` definitions depend on axioms. Later work replaces them, and the report is expected to
+shrink accordingly. A passing run prints a `check_axioms: PASS` line and exits with status 0.
 
 ## Limits
 

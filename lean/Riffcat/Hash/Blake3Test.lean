@@ -11,7 +11,7 @@ reference `test_vectors.json`). They exercise:
   - a multi-chunk tree (1025, 2048, 2049 bytes), exercising the parent-node and
     left-complete-tree logic.
 
-Run `#eval Riffcat.Blake3.runKats` (or `lake exe check`, which calls it) to
+Run `#eval Riffcat.Blake3.runKats` (or `lake exe check` in `lean/check`, which calls it) to
 verify all vectors pass.
 -/
 

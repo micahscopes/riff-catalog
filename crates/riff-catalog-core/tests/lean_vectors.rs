@@ -838,7 +838,7 @@ fn the_committed_lean_vectors_are_what_the_engine_produces() {
     assert!(
         json == committed,
         "lean/golden/vectors.json no longer matches the engine's digests on the Lean test graphs. If the change is \
-         intended, run lean/scripts/regen-vectors.sh and then `lake exe check` in lean/; the Lean implementation \
+         intended, run lean/scripts/regen-vectors.sh and then `lake exe check` in lean/check/; the Lean implementation \
          must agree with the new values."
     );
 }

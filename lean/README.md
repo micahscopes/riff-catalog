@@ -5,12 +5,16 @@ two ever disagree on a test graph, the check fails.
 
 ## Run it
 
-Needs [Lean](https://lean-lang.org/install/) (the version in `lean-toolchain` is fetched automatically).
+Needs [Lean](https://lean-lang.org/install/) (the version in `lean-toolchain`, currently 4.36.0, is fetched
+automatically).
 
 ```sh
-cd lean
+cd lean/check
 lake exe check
 ```
+
+`lean/` is the library `Riffcat` only. The check program is a separate Lake package in `lean/check/` that
+depends on the library, so the library can be audited without it (see "Auditing the library" below).
 
 The first run builds for a few minutes. A passing run ends with:
 
@@ -61,7 +65,7 @@ the layouts agree for every record.
 
   ```sh
   lean/scripts/regen-vectors.sh
-  (cd lean && lake exe check)
+  (cd lean/check && lake exe check)
   ```
 
 ## Laws
@@ -83,6 +87,23 @@ the layouts agree for every record.
 
 The unproved ones are written as plain propositions. They assert nothing, so they cannot make anything else
 wrong.
+
+## Auditing the library
+
+`scripts/check_axioms.lean` reads the compiled `.olean` files of the library and reports every declaration that
+is an `axiom`, `partial`, `opaque`, `unsafe`, `implemented_by` or `extern`, that depends on an axiom beyond
+`propext` and `Quot.sound` (propositions) or on any axiom (data), or that contains a `while` or `repeat` loop.
+Build the library first:
+
+```sh
+cd lean
+lake build
+lake env lean --run scripts/check_axioms.lean
+```
+
+It prints one `FAIL:` line per finding and exits with status 1 if there is any. The library does not pass yet:
+the report lists what later work removes. An optional argument names a different root module; the default is
+`Riffcat`.
 
 ## More
 

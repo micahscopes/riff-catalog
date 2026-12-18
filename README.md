@@ -119,7 +119,7 @@ digests or the node pairing.
 
 ```sh
 cargo test --workspace
-(cd lean && lake exe check)
+(cd lean/check && lake exe check)
 ```
 
 ## Language support
