@@ -29,5 +29,7 @@ import Riffcat.SetRoot
 import Riffcat.Hash.Blake3
 import Riffcat.Hash.Blake3Test
 import Riffcat.Laws.Sorting
+import Riffcat.Laws.Bytes
+import Riffcat.Laws.Encoding
 import Riffcat.Laws.Support
 import Riffcat.Laws

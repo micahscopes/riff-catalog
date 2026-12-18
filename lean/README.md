@@ -114,8 +114,14 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 **Proved:**
 
 - Sorting gives the same result whatever order the input was in. (The hashing sorts before it hashes.)
-- If two graphs agree in every dimension of a facet, they agree in every dimension of a smaller facet.
-- A fact can be read off a facet address exactly when it agrees on graphs the facet treats as the same.
+- If two tables of per-dimension hashes agree in every dimension of a facet, they agree in every dimension of a
+  smaller facet. This is about the tables, not about addresses.
+- A fact can be read off a class of such tables exactly when it agrees on tables the facet treats as the same.
+  This is the general property of a quotient and says nothing about the hash function.
+- A group's hash does not depend on the order its members are listed in.
+- The header of every hashed record pins down the schema version, recipe, bin, keys mode and record tag, when
+  each length-prefixed field is shorter than 2^64 bytes. Without that bound the statement is false.
+- The set root depends only on the leaves, not on their order.
 - The join law of the support rule (`Riffcat/Laws/Support.lean`): the support of two lists of evidence put
   together is the join of their supports, for every predicate, acceptance and set of refuted targets. The join
   is the larger of two results in the order unsupported, supported, refuted, and of two refutations the one with
@@ -129,10 +135,12 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 
 **Stated, not proved yet:**
 
-- With free keys, renaming a graph's nodes changes no hash.
+- With free keys, renaming a graph's nodes changes no hash, for a renaming that keeps canonical keys apart exactly
+  when they were apart. An example in the file shows why the weaker condition used before was not enough.
 - The colouring step inside the hash stops splitting groups within as many rounds as there are nodes.
-- A group's hash does not depend on the order its members are listed in.
-- The header of every hashed record pins down the recipe, dimension and keys mode.
+- Equal combined addresses at a facet mean equal per-dimension hashes at that facet, or a hash collision exists.
+- For two forests with ordered children under free keys, an exact address equal to the other's address means the
+  two are the same graph at the facet, or a hash collision exists. `lean/DETAILS.md` gives the definitions.
 
 The unproved ones are written as plain propositions. They assert nothing, so they cannot make anything else
 wrong.

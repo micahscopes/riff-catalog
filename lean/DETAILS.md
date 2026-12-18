@@ -207,14 +207,30 @@ a file written for another claims schema version.
 
 ## Laws
 
-`Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean` and `Riffcat/Laws/Support.lean` contain `theorem`s, which Lean has checked, and
-named propositions (`def ... : Prop`), which say what is expected to hold and are not proved. A
-proposition asserts nothing; the files contain no `axiom`. `lake exe check` does not use these
+`Riffcat/Laws.lean` and the files under `Riffcat/Laws/` (`Sorting`, `Bytes`, `Encoding`, `Support`) contain `theorem`s,
+which Lean has checked, and named propositions (`def ... : Prop`), which say what is expected to hold and are not
+proved. A proposition asserts nothing; the files contain no `axiom`. `lake exe check` does not use these
 files; `lake build` compiles them. The law numbers are the section headings in `Laws.lean`.
+
+| Law | Status | What it is about |
+| --- | --- | --- |
+| 1 Order independence (`isort_perm_invariant`, `determinism_*`) | proved | sorting gives one result for every permutation of a list |
+| 2 Facets refine (`facet_refinement`) | proved | per-dimension digest maps, not addresses; equal on a set of dimensions implies equal on a subset |
+| 2 Facets refine, for addresses (`FacetAddressRefines`) | stated | two graphs whose combined addresses at a facet have equal digests have equal per-dimension graph digests on the facet's dimensions, or the hash collides |
+| 3 Transport (`transport_factors`, `transport_respects`) | proved | per-dimension digest maps and `Quot`, not addresses or the hasher; the universal property of a quotient |
+| 4 Free keys (`FreeKeysRenameInvariant`) | stated | renaming node keys by a renaming that is faithful on canonical key bytes (`KeyFaithful`) leaves every per-dimension graph digest unchanged |
+| 4 sanity (`keyFaithful_id`, `keyFaithful_comp`) | proved | the identity and composites of faithful renamings are faithful |
+| 5a Refinement stops (`RefinementStabilizes`) | stated | colour refinement stops splitting within as many rounds as there are members |
+| 5b Member order (`component_digest_order_free`) | proved | `componentDigest` returns the same result for every ordering of the member list |
+| 6 Header (`header_separates`) | proved | the record header bytes determine schema version, recipe, bin, keys mode and tag, for text fields shorter than 2^64 bytes |
+| 7 Ordered forests (`OrderedForestAddressInjective`) | stated | with free keys, two ordered forests whose address digests are equal, the first address being exact, are the same at the facet (`SameAtFacet`), or the hash collides |
+| 7 sanity (`sameAtFacet_refl`, and an `example` that two one-node graphs with different constants fields are not `SameAtFacet`) | proved | `SameAtFacet` holds of a graph and itself, and does tell graphs apart |
+| set roots (`setRoot_perm_invariant`) | proved | `setRoot` returns the same digest for any two orderings of its leaves |
+| `CollisionFreeOn`, `HashCollision` | assumptions | the hash assumption: of a set of inputs, and as "two different byte strings with one digest" in the stated laws |
 
 ### Proved
 
-`#print axioms` for every theorem in the three files lists only `propext` and `Quot.sound`, or
+`#print axioms` for every theorem in these files lists only `propext` and `Quot.sound`, or
 nothing. None of them depends on `sorryAx`.
 
 - `isort_perm_invariant` (Law 1, `Sorting.lean`): insertion sort (`isort`) with a total, transitive,
@@ -242,32 +258,84 @@ nothing. None of them depends on `sorryAx`.
   need the byte order to be a strict total order, which is proved for all byte arrays and not only for 32-byte
   digests: `bytesLt_eq_lexLt` (the executed `bytesLt` is the lexicographic order on the byte lists), then
   `lexLt_asymm`, `lexLt_trans` and `lexLt_trichotomy`. Nothing is assumed about the order.
+- `component_digest_order_free` (Law 5b, `Laws.lean`): for two member lists that are permutations of each other,
+  `componentDigest` returns the same result (`component_digest_eq` states it as equality of the `Except` values,
+  `component_digest_order_free` on the hex form). `componentDigest` uses `members` only through the member count
+  and the colour list, which it sorts with `sortArray`. A permutation keeps the count and permutes the list, and
+  `isort_perm_invariant` removes the order. The comparator is total, transitive and antisymmetric because `bytesLt`
+  is a strict total order (`Laws/Bytes.lean`, where `bytesLt_eq_lexLt` and the `lexLt` lemmas live). Helper:
+  `amap_toList`, `notLt_order`.
+- `header_separates` (Law 6, `Laws.lean`): if two record headers (`recordBytesIn` with an empty payload) have the
+  same bytes, they have the same schema version, the same recipe, bin and record tag as UTF-8 bytes, and the same
+  keys mode. The recipe, bin and tag must each be shorter than 2^64 bytes: `pushStr` writes the length modulo 2^64,
+  so without the bound two field lists whose lengths differ by 2^64 can write the same bytes (no such pair is
+  built, since it needs a string of 2^64 bytes). `header_separates_strings` states the same with string equality
+  (`String.toUTF8` is injective). The proof goes through `Laws/Encoding.lean`: `pushLe_toList` and
+  `pushLenBytes_toList` (what the pushers append, on `ByteArray.data.toList`, with `leBytes` the list of the low
+  bytes of a number), `leBytes_inj`, `lenBytes_cancel` and `strBytes_cancel` (a length prefix, its bytes and the rest
+  read back in one way), and `recordBytesIn_toList` (the header field by field: magic, schema version, recipe, bin,
+  keys mode, tag).
 - `transport_factors` (Law 3): a function on digest maps that gives equal results for maps that
   agree on the dimensions of a facet factors through the quotient by "agree on those dimensions"
   (`Quot.lift`). The proof is `rfl`.
 - `transport_respects` (Law 3): conversely, a function that factors through that quotient gives
   equal results for maps that agree on those dimensions.
 
-None of these mentions `digestGraph` or the encoding functions. They are about `isort` with an
-arbitrary comparator, lists of per-dimension digests and `Quot`. The engine sorts with
+- `setRoot_perm_invariant` (`Laws.lean`): `setRoot` sorts its leaves with `sortArray` and then works from the sorted
+  list alone, so two permutations of a list of digests have the same root. That adding a leaf that is already present
+  changes nothing is not proved (it needs a fact about `dedupSorted` on a sorted list with a repeated element).
+- `keyFaithful_id`, `keyFaithful_comp` (Law 4): the identity renaming of node keys is faithful, and so is a composite
+  of faithful renamings.
+- `sameAtFacet_refl` (Law 7): every graph is `SameAtFacet` with itself at every facet, by the identity renaming. An
+  `example` next to it shows that two graphs with one node each, the same key and kind and one constants field that
+  holds `true` in one and `false` in the other, are not `SameAtFacet` at the facet `[constants]`.
+
+Laws 1 to 3 mention neither `digestGraph` nor the encoding functions, and Laws 2 and 3 are about digest maps, not
+about addresses. They are about `isort` with an arbitrary comparator, lists of per-dimension digests and `Quot`. The engine sorts with
 `sortArray` (`Riffcat/Sort.lean`), which runs `isort` with the comparator `fun a b => !lt b a`, so the
-sort that is proved is the sort that runs. The connection to the engine is described in comments in `Laws.lean`;
+sort that is proved is the sort that runs. Laws 5b and 6 are about the Lean functions `componentDigest` and
+`recordBytesIn` themselves. For Laws 1 to 3, the connection to the engine is described in comments in `Laws.lean`;
 no proof establishes it.
 
 ### Stated, not proved
 
-- `FreeKeysRenameInvariant` (Law 4): with free keys, renaming a graph's node keys by an injective
-  function leaves every per-dimension graph digest unchanged.
+- `FacetAddressRefines` (Law 2, for addresses): hash two graphs under one policy with every dimension, and combine
+  each graph's per-dimension graph digests at a facet with `GraphHashes.facetAddress` (which refuses a facet that
+  needs the joint pass). If the two address digests are equal, the per-dimension graph digests agree on every
+  dimension of the facet, or two different byte strings have the same `digestBytes`. A proof needs the bytes hashed for
+  a combined address to determine the facet identifier and the list of (dimension, digest) pairs.
+- `FreeKeysRenameInvariant` (Law 4): with free keys, renaming a graph's node keys by a faithful function leaves every
+  per-dimension graph digest unchanged. A renaming is faithful (`KeyFaithful`) when two renamed keys have equal
+  canonical key bytes exactly when the original keys had. Plain injectivity is not enough: `Name` has an ordinary
+  constructor, so a `NodeKey` can hold a name with the unit separator byte, and two different `NodeKey` values can
+  then have the same canonical bytes (an `example` in `Laws.lean` builds a pair). The engine compares keys by
+  canonical bytes only, so a renaming that sends such a pair to different canonical bytes can turn a graph that
+  validates into one that does not. The alternative that was not taken is to make `Name` carry its validity, which
+  would remove the pair at the type level.
+- `OrderedForestAddressInjective` (Law 7): with `keys = free`, if two graphs are ordered forests (`OrderedForest`),
+  both addresses at one facet are computed by `graphAddressWithExactness`, the first is exact, and the two address
+  digests are equal, then the graphs are the same at the facet (`SameAtFacet`), or the hash collides
+  (`HashCollision`). An ordered forest is a valid graph with no edges besides child edges, in which every node is the
+  child in at most one child edge, the children of one parent have different `(label, ordinal)`, and no node is below
+  itself. `SameAtFacet dims g₁ g₂` says some renaming of node keys is injective on the nodes of `g₁` and onto those
+  of `g₂`, sends each node of `g₁` to a node of `g₂` with the same kind (if the structure dimension is in `dims`)
+  and the same fields of the dimensions in `dims` up to permutation, and carries child edges onto child edges with
+  equal label and ordinal in both directions. The graph key is not compared. A proof needs the colouring of an
+  ordered forest to separate everything the facet commits, the exact flag to be set only then, and a reading of the
+  hashed bytes; the general proof is deferred. The statement is in the "conclusion or a collision" form because the
+  set of byte strings hashed for a graph has no definition yet, and a collision-freeness hypothesis over all byte
+  strings is false.
 - `RefinementStabilizes` (Law 5a): a recolouring step that only ever splits colour classes leaves
   the classes unchanged at some round no later than the number of members.
-- `ComponentDigestOrderFree` (Law 5b): `componentDigest` returns the same result for two orderings
-  of the member list, with the same colours and edges. It says nothing about which graphs colour
-  refinement can tell apart; there are different graphs it gives the same colours.
-- `HeaderSeparates` (Law 6): two record headers with the same bytes have the same schema version,
-  recipe, dimension, keys mode and record tag.
+
+Law 5b says nothing about which graphs colour refinement can tell apart; there are different graphs it gives the
+same colours.
+
 - `CollisionFreeOn inputs`: no two byte strings in `inputs` have the same digest. This is the hash
   assumption, to be taken as a hypothesis about a stated set of inputs. Over all byte strings it is
   false for any hash of fixed size.
+- `HashCollision`: two different byte strings have the same `digestBytes`. The stated laws about addresses
+  conclude "the statement holds, or `HashCollision`".
 
 Earlier versions of the file gave these as axioms. Two were false as written (the refinement law
 had a counterexample, so the axioms were inconsistent together; the key-renaming law lacked a
@@ -333,7 +401,7 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/SetRoot.lean` | `root.rs` (`set_root`) |
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
 | `Riffcat/Hash/Blake3Test.lean` | none |
-| `Riffcat/Laws.lean`, `Riffcat/Laws/Sorting.lean`, `Riffcat/Laws/Support.lean` | none |
+| `Riffcat/Laws.lean`, `Riffcat/Laws/{Sorting,Bytes,Encoding,Support}.lean` | none |
 | `check/Main.lean` | counterpart of `crates/riff-catalog-core/tests/lean_vectors.rs`, `crates/riff-catalog-claims/tests/lean_vectors.rs` and `crates/riff-catalog-claims/tests/lean_support_vectors.rs` |
 | `Riffcat.lean` | none |
 
@@ -364,7 +432,7 @@ one-call function.
   `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Support`, `SetRoot`, `Hash/Blake3` and
   `Hash/Blake3Test`.
 - The Rust cycle check (`hash/acyclic.rs`) has no Lean counterpart.
-- `Laws.lean`, `Laws/Sorting.lean` and `Laws/Support.lean` are imported by `Riffcat.lean`, not by the check.
+- `Laws.lean` and the files under `Laws/` are imported by `Riffcat.lean`, not by the check.
 
 ## Auditing the library
 
