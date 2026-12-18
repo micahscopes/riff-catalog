@@ -897,3 +897,86 @@ fn exactness_proof_counts_only_for_an_exact_address_at_the_tool() {
     assert!(seen.contains("A: 1 classes, B: 1 classes"), "{seen}");
     assert!(!seen.contains("inexact") && !seen.contains("excluded"), "{seen}");
 }
+
+/// Rows that share an address count as exact only when every one of them says
+/// so. The same unit graph is admitted into two worlds, so two rows have one
+/// address at the facet. In the second corpus the second world's file is then
+/// rewritten with the exactness bits removed, as a corpus written by an older
+/// tool holds them (the program always writes the bits, so the record is
+/// edited by hand here). That row claims nothing, so the address is not exact
+/// for the gate even though the other row says it is. Catches a gate that
+/// trusts one row's claim over another's silence.
+#[test]
+fn exactness_rows_sharing_an_address_must_all_claim_it() {
+    let note = "2 of them have only proof-basis records about an inexact address";
+    let definition = "ab".repeat(32);
+    let setup = |tag: &str, strip_second_world: bool| {
+        let cli = Cli::with_units(tag, &[unit("f", &["add", "mul"])]);
+        let dir = &cli._scratch.0;
+        cli.ok(&[
+            "add",
+            "--declaration",
+            dir.join("declaration.json").to_str().unwrap(),
+            "--world",
+            "w2",
+            dir.join("units.jsonl").to_str().unwrap(),
+        ]);
+        if strip_second_world {
+            let file = std::fs::read_dir(&cli.corpus)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("units-w2"))
+                })
+                .expect("the second world's records");
+            let text = std::fs::read_to_string(&file).unwrap();
+            let mut stripped = 0;
+            let rewritten: Vec<String> = text
+                .lines()
+                .map(|line| {
+                    let mut record: serde_json::Value = serde_json::from_str(line).unwrap();
+                    if record["record"] == "digest" {
+                        record.as_object_mut().unwrap().remove("exactness").unwrap();
+                        stripped += 1;
+                    }
+                    record.to_string()
+                })
+                .collect();
+            assert_eq!(stripped, 2, "an identity and a shape row");
+            std::fs::write(&file, rewritten.join("\n") + "\n").unwrap();
+        }
+        let (success, text) =
+            cli.attest("w2::=f", &["--definition", &definition, "--basis", "proof"]);
+        assert!(success, "{text}");
+        cli
+    };
+
+    // One row claims the address and one claims nothing: both are left out.
+    let cli = setup("exactness-disagree", true);
+    let kept = cli.bucket(&[]);
+    assert!(
+        kept.contains("0 toy-fn graphs") && kept.contains("2 rows excluded"),
+        "{kept}"
+    );
+    assert!(kept.contains(note), "{kept}");
+    assert!(!kept.contains("blocked"), "{kept}");
+
+    // With the opt-out both rows are kept.
+    let both = cli.bucket(&["--allow-inexact-proof"]);
+    assert!(
+        both.contains("2 toy-fn graphs") && both.contains("0 rows excluded"),
+        "{both}"
+    );
+    assert!(!both.contains("inexact"), "{both}");
+
+    // Control: both rows say the address is exact, and the proof counts.
+    let cli = setup("exactness-agree", false);
+    let kept = cli.bucket(&[]);
+    assert!(
+        kept.contains("2 toy-fn graphs") && kept.contains("0 rows excluded"),
+        "{kept}"
+    );
+    assert!(!kept.contains("inexact"), "{kept}");
+}

@@ -228,9 +228,12 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
 /// a status that reads the same records uses. Shared by bucket AND overlap:
 /// overlap silently bypassing the gate was external review pass 2's P1.
 ///
-/// `rows` are the rows the query considers. An address subject is exact when a
-/// row at the query's facet says so (`facet_exact_of`); a row stored without
-/// exactness bits claims nothing.
+/// `rows` are the rows the query considers. An address subject is exact only
+/// when every one of those rows with that address says so at the query's facet
+/// (`facet_exact_of`); a row stored without exactness bits claims nothing.
+/// Rows that share an address should agree about it. Where they do not, the
+/// query does not rely on the claim: one row that does not say exact is enough
+/// to leave the address out of the exact set.
 fn attestation_gate(
     corpus: &Corpus,
     args: &QueryArgs,
@@ -249,12 +252,17 @@ fn attestation_gate(
     if let Some(definition) = &args.definition {
         wanted = wanted.defined_as(Digest::from_hex(definition)?);
     }
-    let mut exact = BTreeSet::new();
+    let mut claimed = BTreeSet::new();
+    let mut disclaimed = BTreeSet::new();
     for row in rows {
+        let subject = row_subject_id(row, dimensions)?;
         if facet_exact_of(row, dimensions)? {
-            exact.insert(row_subject_id(row, dimensions)?);
+            claimed.insert(subject);
+        } else {
+            disclaimed.insert(subject);
         }
     }
+    let exact: BTreeSet<Digest> = claimed.difference(&disclaimed).copied().collect();
     Ok(Some(set.gate(
         &wanted,
         &acceptance(args)?,

@@ -35,8 +35,9 @@ named are exactly the ones counted: `--domains listed` alone leaves out records 
 A record with a `proof` or `proof_with_evaluation` basis counts only for an exact subject. An attestation about an
 address speaks for every graph with that address, and a prover looked at one graph; the step is valid only when equal
 addresses mean the same graph at the query's facet (see [what an equal address tells you](equal-addresses.md)). A
-content subject is always exact, and an address is exact when its stored digest row says so; a row stored without
-exactness bits claims nothing. A `test` or `run` record names the inputs it covers and counts for any subject.
+content subject is always exact, and an address is exact when every stored digest row the query considers at that
+address says so; a row stored without exactness bits claims nothing, and one such row makes the address inexact for the
+query. A `test` or `run` record names the inputs it covers and counts for any subject.
 `--allow-inexact-proof` counts proof-basis records about addresses that are not exact as well. The summary says how
 many rows were left out only for this reason, for example `; 1 of them have only proof-basis records about an inexact
 address`.
