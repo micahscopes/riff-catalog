@@ -156,6 +156,42 @@ fn a_current_claim_line_of_another_version_is_refused_too() {
     assert!(error.contains("schema_version 2"), "{error}");
 }
 
+/// A record of the previous version, which has no fragment subjects, is
+/// refused as the older ones are: its ids differ from the current layout.
+#[test]
+fn a_version_three_record_is_refused() {
+    let scratch = Scratch::new("version-three");
+    let directory = scratch.0.join("corpus");
+    let corpus = Corpus::open(&directory).unwrap();
+    let mut attestation = Attestation::new(
+        Subject::content(
+            riff_catalog_claims::ContentAlgorithm::Sha256,
+            "evm-runtime/1",
+            Digest::from_bytes([1; 32]),
+        )
+        .unwrap(),
+        Predicate::new("verified-total", Digest::from_bytes([2; 32])).unwrap(),
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Test,
+        Witness::new("note", []).unwrap(),
+    );
+    attestation.schema_version = 3;
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation {
+                attestation,
+                subject_display: "bytes".into(),
+            }],
+        )
+        .unwrap();
+    let error = corpus.attestations().unwrap_err().to_string();
+    assert!(error.contains("attestations.jsonl:1"), "{error}");
+    assert!(error.contains("schema_version 3"), "{error}");
+    assert!(error.contains("reads schema_version 4"), "{error}");
+}
+
 /// A claim has no scope: a line that carries one is refused with its file and
 /// line, not read as an unconditional equivalence.
 #[test]

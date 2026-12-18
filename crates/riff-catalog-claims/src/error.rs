@@ -8,6 +8,10 @@ pub enum ClaimsError {
     LookupFacetMismatch,
     #[error("a listed or generated domain must cover at least one input (count is 0)")]
     EmptyDomain,
+    #[error(
+        "a scoped fragment is named at one dimension, but the facet has {dimensions}"
+    )]
+    ScopedFragmentFacet { dimensions: usize },
     #[error(transparent)]
     Core(#[from] riff_catalog_core::CatalogError),
 }

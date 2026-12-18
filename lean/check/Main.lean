@@ -391,13 +391,23 @@ private def decodeFacetAddress (v : Json.Value) : Except String FacetAddress := 
   | _, _ => throw "an address is neither combined nor joint"
 
 private def decodeSubject (v : Json.Value) : Except String Subject :=
-  match v.getObj? "address", v.getObj? "content" with
-  | some a, _ => do return .address (← decodeFacetAddress a)
-  | _, some c => do
+  match v.getObj? "address", v.getObj? "content", v.getObj? "fragment" with
+  | some a, _, _ => do return .address (← decodeFacetAddress a)
+  | _, some c, _ => do
     let some algorithm := ContentAlgorithm.parse (c.field "algorithm").asStr!
       | throw "unknown content algorithm"
     return .content algorithm (c.field "media").asStr! (← digestOfHex (c.field "digest").asStr!)
-  | _, _ => throw "a subject is neither an address nor content"
+  | _, _, some g => do
+    let f := g.field "facet"
+    let facet ← Facet.new (← digestOfHex (f.field "policy_id").asStr!)
+      ((f.field "dimensions").asArr!.map (fun d => dimOfStr d.asStr!)).toList
+    let some kind := FragmentKind.parse (g.field "kind").asStr!
+      | throw "unknown fragment kind"
+    -- as the Rust reader does: a scoped digest exists per dimension
+    if decide (kind = .scoped) && facet.dimensions.length != 1 then
+      throw "a scoped fragment needs a facet of exactly one dimension"
+    return .fragment facet kind (← digestOfHex (g.field "digest").asStr!)
+  | _, _, _ => throw "a subject is neither an address, content nor a fragment"
 
 private def decodePredicate (v : Json.Value) : Except String Predicate := do
   return { name := (v.field "name").asStr!, definition := ← digestOfHex (v.field "definition").asStr! }

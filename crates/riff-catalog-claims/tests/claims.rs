@@ -272,7 +272,7 @@ fn conditional_claim_is_distinct_and_gated() {
 
 /// A claim carries the current schema version, and its id covers it.
 #[test]
-fn claim_carries_schema_version_three() {
+fn claim_carries_the_current_schema_version() {
     let facet = facet();
     let claim = Claim::new(
         facet.clone(),
@@ -283,10 +283,10 @@ fn claim_carries_schema_version_three() {
         None,
     )
     .unwrap();
-    assert_eq!(claim.schema_version, 3);
-    assert_eq!(CLAIMS_SCHEMA_VERSION, 3);
+    assert_eq!(claim.schema_version, 4);
+    assert_eq!(CLAIMS_SCHEMA_VERSION, 4);
     let mut older = claim.clone();
-    older.schema_version = 2;
+    older.schema_version = 3;
     assert_ne!(claim.claim_id(), older.claim_id());
 
     // An unconditional claim's serialization carries no `assumptions` key.

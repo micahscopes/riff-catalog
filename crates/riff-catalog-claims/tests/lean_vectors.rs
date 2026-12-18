@@ -94,9 +94,11 @@ fn link_vector(name: &str, link: Link) -> Value {
     )
 }
 
-/// The thirteen vectors: three subjects, six links, two attestations, one check
-/// and one claim. Between them every basis, both verdicts, both assumption
-/// states, every domain and every subject kind occur at least once. One link
+/// The seventeen vectors: five subjects, seven links, three attestations, one
+/// check and one claim. Between them every basis, both verdicts, both
+/// assumption states, every domain and every subject kind occur at least once,
+/// and both kinds of fragment (a reached one at a facet of two dimensions, a
+/// scoped one at a facet of one). One link
 /// holds the edge cases of the encoding that the others do not reach: an address
 /// that is a joint digest, a media name with characters of two and three bytes
 /// (so a count of characters and a count of bytes differ), an empty witness
@@ -183,6 +185,22 @@ fn vectors() -> Value {
     )
     .unwrap();
 
+    let reached = Subject::reached(
+        Facet::new(digest(0xe0), [Dimension::Names, Dimension::Types]).unwrap(),
+        digest(0x70),
+    );
+    let scoped = Subject::scoped(Facet::structure_only(digest(0xe0)), digest(0x71)).unwrap();
+    let residue = link(
+        "tool/residue",
+        &scoped,
+        &content(ContentAlgorithm::Blake3, "residue/1", 0x72),
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Run,
+    );
+    let (fragment_attestation, fragment_attestation_id) =
+        attestation(&reached, assumptions(), Basis::Test);
+
     let facet = Facet::names_blind(digest(0xe0));
     let claim = |assumptions| {
         Claim::new(
@@ -199,7 +217,7 @@ fn vectors() -> Value {
     let unconditional_claim_id = claim(None).claim_id();
 
     let mut claim_vector = vector(
-        "claim_equivalent_v3",
+        "claim_equivalent",
         "claim",
         serde_json::to_value(&conditional_claim).unwrap(),
         conditional_claim.claim_id(),
@@ -252,6 +270,15 @@ fn vectors() -> Value {
                 ),
             ),
             link_vector("link_encoding_edge_cases", edge_cases),
+            subject_vector("subject_fragment_reached", &reached),
+            subject_vector("subject_fragment_scoped", &scoped),
+            link_vector("link_fragment_to_content", residue),
+            vector(
+                "attestation_about_a_fragment",
+                "attestation",
+                serde_json::to_value(&fragment_attestation).unwrap(),
+                fragment_attestation_id,
+            ),
             link_vector(
                 "link_refuted",
                 link(
@@ -326,6 +353,9 @@ fn the_vectors_cover_every_basis_domain_and_subject_kind() {
         "\"generated\"",
         "\"address\"",
         "\"content\"",
+        "\"fragment\"",
+        "\"reached\"",
+        "\"scoped\"",
         "\"sha256\"",
         "\"blake3\"",
         "\"joint\"",
@@ -336,5 +366,5 @@ fn the_vectors_cover_every_basis_domain_and_subject_kind() {
         assert!(text.contains(needle), "no vector mentions {needle}");
     }
     let count = vectors()["vectors"].as_array().unwrap().len();
-    assert_eq!(count, 13);
+    assert_eq!(count, 17);
 }

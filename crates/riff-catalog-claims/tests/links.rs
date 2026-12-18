@@ -1,4 +1,4 @@
-//! Claims schema 3: directed links, content subjects, scope, basis and verdict,
+//! Claims schema 4: directed links, content subjects, scope, basis and verdict,
 //! the gate that reads them, and checks. Invariants L1 to L7 of the design.
 
 use std::collections::BTreeSet;
@@ -842,7 +842,7 @@ fn serde_round_trip() {
 
     // The wire form of a link, as the tool corpus writes it.
     let value = serde_json::to_value(&l).unwrap();
-    assert_eq!(value["schema_version"], 3);
+    assert_eq!(value["schema_version"], 4);
     assert_eq!(value["relation"]["name"], "solcore-bridges/linked-scalar");
     assert_eq!(value["right"]["content"]["algorithm"], "sha256");
     assert_eq!(value["right"]["content"]["media"], "stele-spec/1");

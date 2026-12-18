@@ -1,5 +1,5 @@
 {
-  "claims_schema_version": 3,
+  "claims_schema_version": 4,
   "format": 1,
   "set_root_cases": [
     {
@@ -2285,7 +2285,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2342,7 +2342,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "2020202020202020202020202020202020202020202020202020202020202020",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2414,7 +2414,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2487,7 +2487,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2560,7 +2560,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2632,7 +2632,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2644,7 +2644,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "2020202020202020202020202020202020202020202020202020202020202020",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2716,7 +2716,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "holds",
@@ -2774,7 +2774,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "holds",
@@ -2831,7 +2831,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "holds",
@@ -2843,7 +2843,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -2900,7 +2900,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "link",
           "verdict": "refuted",
@@ -2912,7 +2912,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "claim",
           "verdict": "refuted",
@@ -2969,7 +2969,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "link",
           "verdict": "refuted",
@@ -3026,7 +3026,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "1010101010101010101010101010101010101010101010101010101010101010",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -3084,7 +3084,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "9999999999999999999999999999999999999999999999999999999999999999",
           "target_kind": "attestation",
           "verdict": "refuted",
@@ -3141,7 +3141,7 @@
         {
           "checker": "riffcat-runner/rerun",
           "note": null,
-          "schema_version": 3,
+          "schema_version": 4,
           "target": "4444444444444444444444444444444444444444444444444444444444444402",
           "target_kind": "attestation",
           "verdict": "refuted",

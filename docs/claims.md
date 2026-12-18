@@ -11,9 +11,22 @@ these records enters a digest, an address or the corpus root: adding or deleting
 | link | the left subject is related to the right one by a named relation (directed) | none: it is kept to navigate by and never merges or filters |
 | check | an earlier claim, attestation or link was checked again, and held or did not | a `refuted` check removes the claim or attestation it points at from the query; the earlier record itself stays unchanged |
 
-A subject is either a graph address at a facet, or the exact bytes of a file: a digest, the hash function it was made
-with (`sha256` or `blake3`) and a versioned media name such as `evm-runtime/1`. The same digest under another
-function or media is another subject.
+A subject is a graph address at a facet, the exact bytes of a file, or a fragment:
+
+- an address names a whole graph at a facet;
+- a file is a digest, the hash function it was made with (`sha256` or `blake3`) and a versioned media name such as
+  `evm-runtime/1`. The same digest under another function or media is another subject;
+- a fragment names one node of some graph at a facet, up to the equivalence its digest decides. It is either
+  `reached`, the node address (the node, its subtree and its dependencies, with the facet's facts), or `scoped`, the
+  scoped digest of the open fragment under the node, which exists per dimension and so needs a facet of exactly one
+  dimension. A `scoped` fragment at any other facet is refused when it is built and when a record is read.
+
+The three kinds, and the two kinds of fragment, are domain-separated: one digest named in each way is a different
+subject each time. A node digest covers the node's children and dependencies, not the nodes that call it. Under bound
+keys the node's own key is part of the digest, so a fragment then names an occurrence of the node; under free keys it
+names content. A fragment is exact only when the caller says so, as an address is: a `reached` fragment when its node
+address is exact, a `scoped` one when its digest is not residual. The commands in this tool do not yet read or print
+fragment subjects; records about them are written through the library.
 
 Attestations and links also say how far they reach:
 
@@ -80,7 +93,7 @@ programs through the library, for example `corpus.append("links", &[Record::Link
 ([`lean/`](../lean/README.md)). The Lean port also recomputes the support rule above and `set_root` on recorded cases, and
 proves that the support of two lists of evidence put together is the join of their supports.
 
-Every record carries `schema_version` 3. A corpus that holds a claim, attestation, link or check of another version
+Every record carries `schema_version` 4 (4 added fragment subjects; every id changed with it). A corpus that holds a claim, attestation, link or check of another version
 still answers digest queries, but the commands that read those records stop with the file and line and the advice to
 re-assert them from the evidence: an older record has no scope, so it is not read as unconditional. A record with a
 field its type does not have is refused in the same way, instead of being read without that field.

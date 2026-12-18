@@ -77,7 +77,7 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 BLAKE3 self-KATs: PASS (all baked vectors)
 
 lockstep: 2626 checks PASS, 0 FAIL
-claims: 13 checks PASS, 0 FAIL
+claims: 17 checks PASS, 0 FAIL
 support: 82 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
@@ -200,7 +200,7 @@ first bytes are not in ascending order.
 
 The support cases are written by `support_cases()` in
 `crates/riff-catalog-claims/tests/lean_support_vectors.rs`, and the ids and records in them are made up for the
-case, not taken from a corpus. The file begins with `format` (1) and `claims_schema_version` (3); the check refuses
+case, not taken from a corpus. The file begins with `format` (1) and `claims_schema_version` (4); the check refuses
 a file written for another claims schema version.
 
 ## Laws
@@ -295,10 +295,10 @@ The script also runs `cargo test -p riff-catalog-claims --test lean_support_vect
 `lean/golden/support-vectors.json` (see "The `support:` line"), and an ordinary test,
 `committed_support_vectors_are_current`, fails when that file is stale. It also runs
 `cargo test -p riff-catalog-claims --test lean_vectors -- --ignored`, which rewrites
-`lean/golden/claims-vectors.json`: 13 records of the claims crate, each as Rust writes it to JSON, with the id
+`lean/golden/claims-vectors.json`: 17 records of the claims crate, each as Rust writes it to JSON, with the id
 Rust computes (see `vectors()` in `crates/riff-catalog-claims/tests/lean_vectors.rs`). `check/Main.lean` decodes each
-record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 3 subjects, 6 links, 2
-attestations, 1 check and 1 claim; one link (`link_encoding_edge_cases`) holds what the others do not reach: a
+record, recomputes its id with `Riffcat/Claims.lean` and compares. The records are 5 subjects (two of them fragments), 7 links,
+3 attestations, 1 check and 1 claim; one link (`link_encoding_edge_cases`) holds what the others do not reach: a
 joint address, a media name of 2-byte and 3-byte characters, an empty witness payload, and a seed and a count above
 2^32; the claim vector also carries the id of the same claim without assumptions,
 and both are compared in its one check. A note is not part of any id; the `note` field in the vectors is read by

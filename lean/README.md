@@ -20,7 +20,7 @@ The first run builds for a few minutes. A passing run ends with:
 
 ```
 lockstep: 2626 checks PASS, 0 FAIL
-claims: 13 checks PASS, 0 FAIL
+claims: 17 checks PASS, 0 FAIL
 support: 82 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
@@ -46,10 +46,10 @@ All of it must match the Rust output byte for byte. The Rust output is the file 
 
 ## The ids of claims records
 
-`Riffcat/Claims.lean` computes the ids of the records in `riff-catalog-claims` (claims schema 3): subjects, links,
-attestations, checks and claims. The `claims:` line above compares 13 of them with the Rust ids in
+`Riffcat/Claims.lean` computes the ids of the records in `riff-catalog-claims` (claims schema 4): subjects, links,
+attestations, checks and claims. The `claims:` line above compares 17 of them with the Rust ids in
 `golden/claims-vectors.json`. Each vector is one record as Rust writes it to JSON, so the check also reads the
-JSON form. The vectors cover both kinds of subject and both hash functions, every basis and verdict, records with
+JSON form. The vectors cover every kind of subject (an address, bytes, a fragment) and both hash functions, every basis and verdict, records with
 and without assumptions, and every kind of input set. One record holds the edge cases of the encoding: an address
 that is a joint digest, a media name with non-ASCII characters, an empty witness payload, and a seed and a count
 above 2^32. Only identity is ported: a note is not part of an id, and a
@@ -62,7 +62,7 @@ cargo test -p riff-catalog-claims --test lean_vectors -- --ignored   # after cha
 cargo test -p riff-catalog-claims --test lean_vectors                # the file is what the code produces
 ```
 
-`scripts/regen-vectors.sh` regenerates all three golden files. It is evidence about those 13 records, not a proof
+`scripts/regen-vectors.sh` regenerates all three golden files. It is evidence about those 17 records, not a proof
 that the layouts agree for every record.
 
 ## The support rule and set roots
@@ -93,7 +93,7 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 
 ## What it does not show
 
-- It is evidence about those 14 graphs, and the 13 claims records, only. Thirteen are small (at most five nodes);
+- It is evidence about those 14 graphs, and the 17 claims records, only. Thirteen are small (at most five nodes);
   one has 45 nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is

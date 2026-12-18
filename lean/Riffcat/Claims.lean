@@ -26,7 +26,7 @@ namespace Claims
 open Encode
 
 /-- Version of the claims records. Must equal the Rust `CLAIMS_SCHEMA_VERSION`. -/
-def CLAIMS_SCHEMA_VERSION : UInt32 := 3
+def CLAIMS_SCHEMA_VERSION : UInt32 := 4
 
 /-- The value of one lowercase hex digit, given as a byte. -/
 private def hexVal (n : Nat) : Option Nat :=
@@ -78,16 +78,37 @@ def ContentAlgorithm.parse (s : String) : Option ContentAlgorithm :=
   | "blake3" => some .blake3
   | _ => none
 
-/-- What a record is about: a graph address at a facet, or the exact bytes of
-a file (algorithm, media name, digest). -/
+/-- Which digest names a fragment subject: a node address (`reached`) or a
+scoped digest (`scoped`, at a facet of exactly one dimension). -/
+inductive FragmentKind where
+  | reached
+  | scoped
+deriving DecidableEq, Repr, Inhabited
+
+def FragmentKind.asStr : FragmentKind → String
+  | .reached => "reached"
+  | .scoped => "scoped"
+
+def FragmentKind.parse (s : String) : Option FragmentKind :=
+  match s with
+  | "reached" => some .reached
+  | "scoped" => some .scoped
+  | _ => none
+
+/-- What a record is about: a graph address at a facet, the exact bytes of
+a file (algorithm, media name, digest), or a fragment: a node of a graph at a
+facet, named by a digest of the given kind. -/
 inductive Subject where
   | address (a : FacetAddress)
   | content (algorithm : ContentAlgorithm) (media : String) (digest : Digest)
+  | fragment (facet : Facet) (kind : FragmentKind) (digest : Digest)
 deriving Inhabited
 
-/-- `meta("riffcat.subject.address", facet_id, address_digest)` and
-`meta("riffcat.subject.content", algorithm, media, digest)`. The two tags keep
-an address and a content digest apart even when their 32 bytes coincide. -/
+/-- `meta("riffcat.subject.address", facet_id, address_digest)`,
+`meta("riffcat.subject.content", algorithm, media, digest)` and
+`meta("riffcat.subject.fragment", facet_id, kind, digest)`. The three tags keep
+an address, a content digest and a fragment digest apart even when their 32
+bytes coincide. -/
 def Subject.subjectId : Subject → Digest
   | .address a =>
     digestMeta "riffcat.subject.address" fun b =>
@@ -95,6 +116,9 @@ def Subject.subjectId : Subject → Digest
   | .content algorithm media digest =>
     digestMeta "riffcat.subject.content" fun b =>
       pushDigest (pushStr (pushStr b algorithm.asStr) media) digest
+  | .fragment facet kind digest =>
+    digestMeta "riffcat.subject.fragment" fun b =>
+      pushDigest (pushStr (pushDigest b facet.facetId) kind.asStr) digest
 
 /-! ## Predicates, scopes, bases, verdicts, witnesses -/
 

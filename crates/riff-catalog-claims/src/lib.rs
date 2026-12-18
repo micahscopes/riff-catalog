@@ -10,7 +10,8 @@
 //!   never enters a closure and never filters a query, so a refinement or a
 //!   lowering cannot merge two classes.
 //!
-//! A [`Subject`] is a graph address or the exact bytes of a file. Attestations
+//! A [`Subject`] is a graph address, the exact bytes of a file, or a fragment
+//! (a node of a graph at a facet). Attestations
 //! and links carry a [`Scope`] (assumptions and inputs), a [`Basis`] (proof,
 //! test, run) and a [`Verdict`]; a [`Check`] confirms or contradicts an earlier
 //! record without rewriting it. Whether such records support a property is
@@ -42,12 +43,13 @@ pub use closure::{ClaimGatedIndex, ClaimGatedLookup, FacetClosure};
 pub use error::ClaimsError;
 pub use link::{Link, LinkSet};
 pub use scope::{Acceptance, Basis, Domain, DomainKind, Predicate, Scope, Verdict};
-pub use subject::{ContentAlgorithm, Subject};
+pub use subject::{ContentAlgorithm, FragmentKind, Subject};
 pub use support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
 
-/// v3: content subjects; links, directed and never closed; scope, basis and
-/// verdict on attestations and links; checks. A reader refuses every other
-/// version: an older record has no scope, so reading it as unconditional would
-/// be exactly the quiet overclaim this system exists to prevent. Records are
-/// regenerated from their evidence, not migrated.
-pub const CLAIMS_SCHEMA_VERSION: u32 = 3;
+/// v4: fragment subjects (a node of a graph at a facet, named by its node
+/// address or its scoped digest). v3: content subjects; links, directed and
+/// never closed; scope, basis and verdict on attestations and links; checks. A
+/// reader refuses every other version: an older record has no scope, so reading
+/// it as unconditional would be exactly the quiet overclaim this system exists
+/// to prevent. Records are regenerated from their evidence, not migrated.
+pub const CLAIMS_SCHEMA_VERSION: u32 = 4;
