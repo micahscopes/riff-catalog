@@ -260,12 +260,12 @@ fn conditional_claim_is_distinct_and_gated() {
 
     // Wrong root accepted: still invisible.
     let wrong: BTreeSet<Digest> = [set_root([digest(0x42)])].into();
-    let mut wrong_assumed = set.closure_for_facet_assuming(&facet, &wrong);
+    let mut wrong_assumed = set.closure_for_facet_assuming(&facet, &wrong, &RefutedTargets::none());
     assert!(!wrong_assumed.same_class(&a, &b));
 
     // The claim's own root accepted: merges, attributably.
     let right: BTreeSet<Digest> = [root].into();
-    let mut assumed = set.closure_for_facet_assuming(&facet, &right);
+    let mut assumed = set.closure_for_facet_assuming(&facet, &right, &RefutedTargets::none());
     assert!(assumed.same_class(&a, &b));
     assert_eq!(assumed.supporting_claims(&a).len(), 1);
 }
@@ -393,4 +393,222 @@ fn attestation_id_excludes_note_and_covers_the_rest() {
     let mut renamed = make();
     renamed.property = Predicate::new("other", digest(0x70)).unwrap();
     assert_ne!(make().attestation_id(), renamed.attestation_id());
+}
+
+fn claim_between(facet: &Facet, left: u8, right: u8, note: &str) -> Claim {
+    Claim::new(
+        facet.clone(),
+        address(facet, left),
+        address(facet, right),
+        witness(),
+        Some(note.into()),
+        None,
+    )
+    .unwrap()
+}
+
+/// A check of `kind` on the record `target`, with the given verdict.
+fn check_of(kind: CheckTarget, target: Digest, verdict: Verdict) -> Check {
+    Check::new(kind, target, "rerun", verdict, witness()).unwrap()
+}
+
+fn closure_with_checks(
+    set: &ClaimSet,
+    facet: &Facet,
+    assumed: &BTreeSet<Digest>,
+    checks: &[Check],
+) -> FacetClosure {
+    set.closure_for_facet_assuming(facet, assumed, &RefutedTargets::from_checks(checks))
+}
+
+/// A refuting check that points at a claim stops that claim from merging, and
+/// the claim is reported as left out. Without the check the same claim merges.
+#[test]
+fn refuted_check_stops_a_claim_from_merging() {
+    let facet = facet();
+    let claim = claim_between(&facet, 1, 2, "only");
+    let claim_id = claim.claim_id();
+    let mut set = ClaimSet::new();
+    set.insert(claim);
+    let a = address(&facet, 1).address_digest();
+    let b = address(&facet, 2).address_digest();
+    let none = BTreeSet::new();
+
+    let mut control = closure_with_checks(&set, &facet, &none, &[]);
+    assert!(control.same_class(&a, &b));
+    assert!(control.refuted_claims().is_empty());
+    assert_eq!(control.supporting_claims(&a), vec![claim_id]);
+
+    let refuting = [check_of(CheckTarget::Claim, claim_id, Verdict::Refuted)];
+    let mut closure = closure_with_checks(&set, &facet, &none, &refuting);
+    assert!(!closure.same_class(&a, &b));
+    assert_eq!(closure.refuted_claims(), [claim_id]);
+    assert!(closure.supporting_claims(&a).is_empty());
+    assert!(closure.supporting_claims(&b).is_empty());
+    assert_eq!(closure.class_members(&a), BTreeSet::from([a]));
+}
+
+/// A confirming check changes nothing.
+#[test]
+fn refuted_check_confirming_check_still_merges() {
+    let facet = facet();
+    let claim = claim_between(&facet, 1, 2, "only");
+    let claim_id = claim.claim_id();
+    let mut set = ClaimSet::new();
+    set.insert(claim);
+    let a = address(&facet, 1).address_digest();
+    let b = address(&facet, 2).address_digest();
+
+    let holding = [check_of(CheckTarget::Claim, claim_id, Verdict::Holds)];
+    let mut closure = closure_with_checks(&set, &facet, &BTreeSet::new(), &holding);
+    assert!(closure.same_class(&a, &b));
+    assert!(closure.refuted_claims().is_empty());
+    assert_eq!(closure.supporting_claims(&a), vec![claim_id]);
+}
+
+/// A refuting check names a kind of record and an id. The same digest under
+/// the attestation or link kind is not a claim.
+#[test]
+fn refuted_check_of_another_kind_does_not_stop_the_merge() {
+    let facet = facet();
+    let claim = claim_between(&facet, 1, 2, "only");
+    let claim_id = claim.claim_id();
+    let mut set = ClaimSet::new();
+    set.insert(claim);
+    let a = address(&facet, 1).address_digest();
+    let b = address(&facet, 2).address_digest();
+
+    for kind in [CheckTarget::Attestation, CheckTarget::Link] {
+        let refuting = [check_of(kind, claim_id, Verdict::Refuted)];
+        let mut closure = closure_with_checks(&set, &facet, &BTreeSet::new(), &refuting);
+        assert!(closure.same_class(&a, &b), "{kind:?}");
+        assert!(closure.refuted_claims().is_empty(), "{kind:?}");
+    }
+}
+
+/// Only the refuted claim is left out: another claim that joins the same
+/// addresses, directly or through a chain, still merges them.
+#[test]
+fn refuted_check_leaves_other_claims_merging() {
+    let facet = facet();
+    let a = address(&facet, 1).address_digest();
+    let b = address(&facet, 2).address_digest();
+    let none = BTreeSet::new();
+
+    // A second, distinct claim for the same pair (the note is not identity, so
+    // the witness differs).
+    let refuted = claim_between(&facet, 1, 2, "refuted");
+    let second = Claim::new(
+        facet.clone(),
+        address(&facet, 1),
+        address(&facet, 2),
+        Witness::new("constructor-correspondence", []).unwrap(),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_ne!(refuted.claim_id(), second.claim_id());
+    let (refuted_id, second_id) = (refuted.claim_id(), second.claim_id());
+    let mut set = ClaimSet::new();
+    set.insert(refuted);
+    set.insert(second);
+    let refuting = [check_of(CheckTarget::Claim, refuted_id, Verdict::Refuted)];
+    let mut closure = closure_with_checks(&set, &facet, &none, &refuting);
+    assert!(closure.same_class(&a, &b));
+    assert_eq!(closure.refuted_claims(), [refuted_id]);
+    assert_eq!(closure.supporting_claims(&a), vec![second_id]);
+
+    // A chain A~C, C~B joins them as well.
+    let refuted = claim_between(&facet, 1, 2, "refuted");
+    let first_leg = claim_between(&facet, 1, 3, "leg");
+    let second_leg = claim_between(&facet, 3, 2, "leg");
+    let refuted_id = refuted.claim_id();
+    let mut set = ClaimSet::new();
+    for claim in [refuted, first_leg.clone(), second_leg.clone()] {
+        set.insert(claim);
+    }
+    let refuting = [check_of(CheckTarget::Claim, refuted_id, Verdict::Refuted)];
+    let mut closure = closure_with_checks(&set, &facet, &none, &refuting);
+    assert!(closure.same_class(&a, &b));
+    assert_eq!(closure.refuted_claims(), [refuted_id]);
+    let mut supporting = closure.supporting_claims(&a);
+    supporting.sort();
+    let mut expected = vec![first_leg.claim_id(), second_leg.claim_id()];
+    expected.sort();
+    assert_eq!(supporting, expected);
+}
+
+/// A refuted claim is counted only when it would otherwise have merged at the
+/// queried facet: not one at another facet, and not a conditional one whose
+/// root is not accepted. Several are listed in id order.
+#[test]
+fn refuted_check_counts_only_claims_that_would_have_merged() {
+    let facet = facet();
+    let other = Facet::names_blind(digest(0xee));
+    let root = set_root([digest(0x40)]);
+    let none = BTreeSet::new();
+
+    let here = claim_between(&facet, 1, 2, "here");
+    let also_here = claim_between(&facet, 3, 4, "also here");
+    let elsewhere = Claim::new(
+        other.clone(),
+        FacetAddress::new(
+            other.clone(),
+            Dimension::ALL
+                .into_iter()
+                .filter(|d| *d != Dimension::Names)
+                .map(|d| (d, digest(5)))
+                .collect(),
+        )
+        .unwrap(),
+        FacetAddress::new(
+            other.clone(),
+            Dimension::ALL
+                .into_iter()
+                .filter(|d| *d != Dimension::Names)
+                .map(|d| (d, digest(6)))
+                .collect(),
+        )
+        .unwrap(),
+        witness(),
+        None,
+        None,
+    )
+    .unwrap();
+    let conditional = Claim::new(
+        facet.clone(),
+        address(&facet, 7),
+        address(&facet, 8),
+        witness(),
+        None,
+        Some(root),
+    )
+    .unwrap();
+    let ids = [
+        here.claim_id(),
+        also_here.claim_id(),
+        elsewhere.claim_id(),
+        conditional.claim_id(),
+    ];
+    let mut set = ClaimSet::new();
+    for claim in [here, also_here, elsewhere, conditional] {
+        set.insert(claim);
+    }
+    let refuting: Vec<Check> = ids
+        .iter()
+        .map(|id| check_of(CheckTarget::Claim, *id, Verdict::Refuted))
+        .collect();
+
+    // The root is not accepted: the conditional claim is not counted.
+    let closure = closure_with_checks(&set, &facet, &none, &refuting);
+    let mut expected = vec![ids[0], ids[1]];
+    expected.sort();
+    assert_eq!(closure.refuted_claims(), expected);
+
+    // The root is accepted: now it would have merged, so it is counted.
+    let accepted = BTreeSet::from([root]);
+    let closure = closure_with_checks(&set, &facet, &accepted, &refuting);
+    let mut expected = vec![ids[0], ids[1], ids[3]];
+    expected.sort();
+    assert_eq!(closure.refuted_claims(), expected);
 }

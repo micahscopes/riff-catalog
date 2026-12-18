@@ -53,20 +53,32 @@ fn assumed_roots(assume: &[String]) -> Result<BTreeSet<Digest>> {
         .collect()
 }
 
-/// Build the claims closure for one facet, honoring `--assume` roots.
+/// Build the claims closure for one facet, honoring `--assume` roots. A claim
+/// that a refuting check points at does not merge.
 fn claims_closure(corpus: &Corpus, facet: &Facet, assume: &[String]) -> Result<FacetClosure> {
     let assumed_roots = assumed_roots(assume)?;
     let mut set = ClaimSet::new();
     for claim in corpus.claims()? {
         set.insert(claim);
     }
-    Ok(set.closure_for_facet_assuming(facet, &assumed_roots))
+    let refuted = RefutedTargets::from_checks(&corpus.checks()?);
+    Ok(set.closure_for_facet_assuming(facet, &assumed_roots, &refuted))
+}
+
+/// `; 2 claims left out (refuted by a check)` for the claims the closure did
+/// not merge because a refuting check points at them, or nothing.
+fn refuted_claims_note(closure: Option<&FacetClosure>) -> String {
+    match closure.map_or(0, |closure| closure.refuted_claims().len()) {
+        0 => String::new(),
+        1 => "; 1 claim left out (refuted by a check)".to_string(),
+        n => format!("; {n} claims left out (refuted by a check)"),
+    }
 }
 
 fn class_key(
     row: &DigestRow,
     dimensions: &BTreeSet<Dimension>,
-    closure: Option<&mut riff_catalog_claims::FacetClosure>,
+    closure: Option<&mut FacetClosure>,
 ) -> Result<Digest> {
     let address = address_of(row, dimensions)?;
     Ok(match closure {
@@ -158,7 +170,7 @@ pub fn bucket(
         table.print();
         println!(
             "\n{considered} {unit} graphs -> {dedup_classes} classes at facet {facet} ({mode}); \
-             dedup {percent:.1}%{gate}",
+             dedup {percent:.1}%{gate}{claims}",
             unit = args.unit,
             facet = args.facet,
             mode = args.mode,
@@ -170,6 +182,7 @@ pub fn bucket(
                 ),
                 None => String::new(),
             },
+            claims = refuted_claims_note(closure.as_ref()),
         );
     }
     Ok(())
@@ -345,7 +358,7 @@ pub fn overlap(
         table.print();
         let union = left_keys.union(&right_keys).count();
         println!(
-            "\nA: {} classes, B: {} classes, shared: {}, Jaccard {:.3}",
+            "\nA: {} classes, B: {} classes, shared: {}, Jaccard {:.3}{}",
             left_keys.len(),
             right_keys.len(),
             shared.len(),
@@ -353,7 +366,8 @@ pub fn overlap(
                 0.0
             } else {
                 shared.len() as f64 / union as f64
-            }
+            },
+            refuted_claims_note(closure.as_ref()),
         );
     }
     Ok(())

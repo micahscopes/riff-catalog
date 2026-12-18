@@ -555,6 +555,79 @@ fn assume_accepts_a_root_without_switching_on_merging() {
     assert!(!success && text.contains("--require"), "{text}");
 }
 
+/// A refuting check that points at a claim stops that claim from merging under
+/// `--claims`, in `bucket` and `overlap`, and the summary counts the claims left
+/// out. A confirming check, or a refuting check of another kind of record with
+/// the same id, changes nothing. Catches a query that merges a refuted claim,
+/// and one that drops the claim without saying so.
+#[test]
+fn a_refuting_check_on_a_claim_stops_it_merging_at_the_tool() {
+    let cli = Cli::new("refuted-claim");
+    let query = |command: &str, selectors: &[&str]| {
+        let mut args = vec![command];
+        args.extend_from_slice(selectors);
+        args.extend_from_slice(&["--unit", "toy-fn", "--facet", "structure", "--claims"]);
+        cli.ok(&args)
+    };
+    let bucket = || query("bucket", &[]);
+    let overlap = || query("overlap", &["w::=f", "w::=g"]);
+    cli.ok(&[
+        "claim", "add", "--unit", "toy-fn", "--left", "w::=f", "--right", "w::=g",
+    ]);
+    let left_out = "1 claim left out (refuted by a check)";
+
+    // The claim merges f and g, and nothing is left out.
+    let merged = bucket();
+    assert_eq!(classes_found(&merged), 1, "{merged}");
+    assert!(!merged.contains("left out"), "{merged}");
+    let merged = overlap();
+    assert!(merged.contains("shared: 1,"), "{merged}");
+    assert!(!merged.contains("left out"), "{merged}");
+
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let claim_id = corpus.claims().unwrap().remove(0).claim_id();
+    let check = |target_kind, verdict| Record::Check {
+        check: Check::new(
+            target_kind,
+            claim_id,
+            "rerun",
+            verdict,
+            Witness::new("note", []).unwrap(),
+        )
+        .unwrap(),
+    };
+
+    // Checks that do not refute this claim change nothing.
+    corpus
+        .append(
+            "checks",
+            &[
+                check(CheckTarget::Claim, Verdict::Holds),
+                check(CheckTarget::Attestation, Verdict::Refuted),
+                check(CheckTarget::Link, Verdict::Refuted),
+            ],
+        )
+        .unwrap();
+    let unchanged = bucket();
+    assert_eq!(classes_found(&unchanged), 1, "{unchanged}");
+    assert!(!unchanged.contains("left out"), "{unchanged}");
+
+    // A refuting check on the claim: f and g are apart, and it is said.
+    corpus
+        .append("checks", &[check(CheckTarget::Claim, Verdict::Refuted)])
+        .unwrap();
+    let apart = bucket();
+    assert_eq!(classes_found(&apart), 2, "{apart}");
+    assert!(apart.contains(left_out), "{apart}");
+    let apart = overlap();
+    assert!(apart.contains("shared: 0,"), "{apart}");
+    assert!(apart.contains(left_out), "{apart}");
+
+    // The merge is back when the check is taken away.
+    corpus.replace("checks", &[]).unwrap();
+    assert_eq!(classes_found(&bucket()), 1);
+}
+
 /// A listed or generated domain with no inputs is refused when a record is
 /// read, with its file and line, so a record with nothing behind it cannot
 /// pass a reader that accepts such sets. Catches a loader that reads count 0.

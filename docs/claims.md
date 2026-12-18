@@ -9,7 +9,7 @@ these records enters a digest, an address or the corpus root: adding or deleting
 | claim | two addresses are equivalent at one facet | `--claims` merges their classes |
 | attestation | one subject has a property | `--require PROPERTY` keeps only attested rows |
 | link | the left subject is related to the right one by a named relation (directed) | none: it is kept to navigate by and never merges or filters |
-| check | an earlier claim, attestation or link was checked again, and held or did not | none: it points at the earlier record by id, which stays unchanged |
+| check | an earlier claim, attestation or link was checked again, and held or did not | a `refuted` check removes the claim or attestation it points at from the query; the earlier record itself stays unchanged |
 
 A subject is either a graph address at a facet, or the exact bytes of a file: a digest, the hash function it was made
 with (`sha256` or `blake3`) and a versioned media name such as `evm-runtime/1`. The same digest under another
@@ -46,6 +46,9 @@ A refutation outweighs support:
 - A `refuted` check that points at an attestation removes that attestation from the evidence, whether it held or
   refuted. The row is counted if another attestation still holds. A confirming check changes nothing, and a later
   confirming check does not undo a refuting one; a corrected statement is a new record.
+- A `refuted` check that points at a claim stops that claim from merging under `--claims`. Other claims that join the
+  same addresses still merge them. The output counts the claims left out for this reason, for example
+  `; 1 claim left out (refuted by a check)`. A confirming check changes nothing.
 
 The rule is one function, `riff_catalog_claims::support`, so that a program reporting on links applies it to the same
 records in the same way.
