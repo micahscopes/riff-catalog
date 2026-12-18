@@ -358,22 +358,42 @@ fn distinct_facts_make_their_dimension_discrete_but_not_the_shape() {
     assert!(!hashes.facet_exact(&facet(&[Dimension::Names, Dimension::Types])));
 }
 
+/// A root with two children under one label and ordinal, with the given names
+/// and types.
+fn two_children(names: [&str; 2], types: [&str; 2]) -> Graph {
+    let mut graph = plain(3);
+    child(&mut graph, 0, "arg", 0, 1);
+    child(&mut graph, 0, "arg", 0, 2);
+    for i in 0..2 {
+        graph.add_field(&key(i + 1), Dimension::Names, "n", names[i]).unwrap();
+        graph.add_field(&key(i + 1), Dimension::Types, "t", types[i]).unwrap();
+    }
+    graph
+}
+
+/// Three children under one label and ordinal. Names, types and constants all
+/// vary among them, so every pair of those is flagged; the first two agree in
+/// names and in types and differ only in a constant, so the joint graph of
+/// names and types keeps a twin pair while the joint graph of all five
+/// dimensions does not.
+fn three_children() -> Graph {
+    let mut graph = plain(4);
+    for i in 1..=3 {
+        child(&mut graph, 0, "arg", 0, i);
+        graph.add_field(&key(i), Dimension::Names, "n", if i == 3 { "mul" } else { "add" }).unwrap();
+        graph.add_field(&key(i), Dimension::Types, "t", if i == 3 { "u16" } else { "u8" }).unwrap();
+    }
+    graph.add_field(&key(1), Dimension::Constants, "c", 1u64).unwrap();
+    graph.add_field(&key(2), Dimension::Constants, "c", 2u64).unwrap();
+    graph
+}
+
 /// Two children under the same label and ordinal, told apart by names and by
 /// types: the pair of dimensions is flagged, so the address is the joint
 /// digest, and it is exact when the joint graph is discrete. The hashes alone
 /// do not know that.
 #[test]
 fn a_facet_that_needs_the_joint_pass_is_exact_when_the_joint_colouring_is_discrete() {
-    let two_children = |names: [&str; 2], types: [&str; 2]| {
-        let mut graph = plain(3);
-        child(&mut graph, 0, "arg", 0, 1);
-        child(&mut graph, 0, "arg", 0, 2);
-        for i in 0..2 {
-            graph.add_field(&key(i + 1), Dimension::Names, "n", names[i]).unwrap();
-            graph.add_field(&key(i + 1), Dimension::Types, "t", types[i]).unwrap();
-        }
-        graph
-    };
     let id = policy(Keys::Free).policy_id();
     let facet = Facet::new(id, [Dimension::Names, Dimension::Types]).unwrap();
 
@@ -405,20 +425,123 @@ fn a_facet_that_needs_the_joint_pass_is_exact_when_the_joint_colouring_is_discre
     // Flagged, but the joint graph keeps a twin pair: the children agree in
     // names and in types in one pair of the three, so the joint colouring has
     // two nodes of one colour.
-    let mut three = plain(4);
-    for i in 1..=3 {
-        child(&mut three, 0, "arg", 0, i);
-        three.add_field(&key(i), Dimension::Names, "n", if i == 3 { "mul" } else { "add" }).unwrap();
-        three.add_field(&key(i), Dimension::Types, "t", if i == 3 { "u16" } else { "u8" }).unwrap();
-    }
-    three.add_field(&key(1), Dimension::Constants, "c", 1u64).unwrap();
-    three.add_field(&key(2), Dimension::Constants, "c", 2u64).unwrap();
+    let three = three_children();
     let hashes = hash(&three, Keys::Free);
     let passes = joint_passes(&policy(Keys::Free), &three, &hashes).unwrap();
     let names_types = &passes[&joint_key];
     assert!(!names_types.discrete, "nodes 1 and 2 agree in names and types");
     let discrete: BTreeSet<String> = passes.iter().filter(|(_, pass)| pass.discrete).map(|(k, _)| k.clone()).collect();
     assert!(!hashes.facet_exact_with_joint(&facet, &discrete));
+}
+
+// The address and its bit in one call.
+
+/// Graphs of every kind in this file: no symmetry, a symmetric skeleton, a
+/// dimension that is discrete on its own, flagged pairs with a discrete joint
+/// graph and with a twin pair, the minimal collisions and the unordered groups.
+fn fixtures() -> Vec<(&'static str, Graph)> {
+    let mut self_loops = plain(2);
+    edge(&mut self_loops, 0, EdgeRole::Data, 0);
+    edge(&mut self_loops, 1, EdgeRole::Data, 1);
+    let mut crossed = plain(4);
+    child(&mut crossed, 0, "c", 0, 2);
+    child(&mut crossed, 0, "c", 1, 3);
+    child(&mut crossed, 1, "c", 0, 3);
+    child(&mut crossed, 1, "c", 1, 2);
+    let mut named = plain(2);
+    named.add_field(&key(0), Dimension::Names, "name", "x").unwrap();
+    named.add_field(&key(1), Dimension::Names, "name", "y").unwrap();
+    vec![
+        ("empty", plain(0)),
+        ("one node", plain(1)),
+        ("self loops", self_loops),
+        ("crossed children", crossed),
+        ("rigid tree", hull_like([(7, 4), (8, 5), (9, 6)])),
+        ("unordered groups", grouped(&[(1, 1), (1, 2), (2, 2), (2, 3), (3, 3), (3, 4), (4, 4), (4, 1)])),
+        ("names only", named),
+        ("two children, joint discrete", two_children(["add", "mul"], ["u8", "u16"])),
+        ("two children, twins", two_children(["add", "add"], ["u8", "u8"])),
+        ("three children, joint twins", three_children()),
+    ]
+}
+
+/// The new entry points give the address of the existing ones and the bit of
+/// the existing decision, at every facet of every fixture under both keys
+/// modes: through `facet_exact` where the facet combines, and through the joint
+/// pass where it does not.
+#[test]
+fn the_address_with_exactness_follows_the_existing_decision() {
+    let mut counts = [[0usize; 2]; 2]; // [needs the joint pass][exact]
+    for keys in [Keys::Free, Keys::Bound] {
+        let pol = policy(keys);
+        for (what, graph) in fixtures() {
+            let hashes = hash(&graph, keys);
+            for facet in all_facets(keys) {
+                let (digest, exact) = address_and_exactness(&graph, &hashes, &facet, keys);
+                let from_hashes = facet_address_with_exactness(&pol, &graph, &hashes, &facet).unwrap();
+                let one_call = graph_address_with_exactness(&pol, &graph, &facet).unwrap();
+                let why = format!("{what}, {keys:?}, facet {:?}", facet.dimensions);
+
+                assert_eq!(from_hashes.address.address_digest(), digest, "{why}");
+                assert_eq!(from_hashes.exact, exact, "{why}");
+                assert_eq!(one_call, from_hashes, "{why}");
+                assert_eq!(graph_address(&pol, &graph, &facet).unwrap(), digest, "{why}");
+                assert_eq!(from_hashes.address, facet_address(&pol, &graph, &hashes, &facet).unwrap(), "{why}");
+                counts[usize::from(hashes.needs_joint(&facet))][usize::from(exact)] += 1;
+            }
+        }
+    }
+    println!("combined inexact/exact: {:?}, joint inexact/exact: {:?}", counts[0], counts[1]);
+    assert!(counts.iter().flatten().all(|&count| count > 0), "every kind of case occurs: {counts:?}");
+}
+
+/// A facet that needs the joint pass, with a discrete joint graph: the bit is
+/// true, where `facet_exact` of the hashes alone says false.
+#[test]
+fn the_bit_of_a_joint_facet_with_a_discrete_joint_graph_is_true() {
+    let pol = policy(Keys::Free);
+    let graph = two_children(["add", "mul"], ["u8", "u16"]);
+    let facet = Facet::new(pol.policy_id(), [Dimension::Names, Dimension::Types]).unwrap();
+    let hashes = hash(&graph, Keys::Free);
+    assert!(hashes.needs_joint(&facet));
+    assert!(!hashes.facet_exact(&facet));
+
+    let address = graph_address_with_exactness(&pol, &graph, &facet).unwrap();
+    assert!(address.exact);
+    assert!(matches!(address.address.value, AddressValue::Joint(_)));
+    // The full facet needs the joint pass too, and its joint graph is discrete.
+    let full = Facet::full(pol.policy_id());
+    assert!(hashes.needs_joint(&full) && !hashes.facet_exact(&full));
+    assert!(graph_address_with_exactness(&pol, &graph, &full).unwrap().exact);
+}
+
+/// Inexact cases: a symmetric skeleton at every facet, and a joint facet whose
+/// joint graph keeps a twin pair, next to a joint facet of the same graph that
+/// is exact.
+#[test]
+fn the_bit_is_false_where_the_colouring_leaves_a_symmetry() {
+    let pol = policy(Keys::Free);
+    let id = pol.policy_id();
+
+    let mut self_loops = plain(2);
+    edge(&mut self_loops, 0, EdgeRole::Data, 0);
+    edge(&mut self_loops, 1, EdgeRole::Data, 1);
+    for facet in all_facets(Keys::Free) {
+        assert!(!graph_address_with_exactness(&pol, &self_loops, &facet).unwrap().exact, "{:?}", facet.dimensions);
+    }
+
+    let three = three_children();
+    let names_types = Facet::new(id, [Dimension::Names, Dimension::Types]).unwrap();
+    let hashes = hash(&three, Keys::Free);
+    assert!(hashes.needs_joint(&names_types));
+    let address = graph_address_with_exactness(&pol, &three, &names_types).unwrap();
+    assert!(matches!(address.address.value, AddressValue::Joint(_)));
+    assert!(!address.exact, "nodes 1 and 2 agree in names and types");
+    assert!(graph_address_with_exactness(&pol, &three, &Facet::full(id)).unwrap().exact);
+
+    // A facet of another policy is refused, as by `graph_address`.
+    let other = Facet::new(policy(Keys::Bound).policy_id(), [Dimension::Names]).unwrap();
+    assert!(graph_address_with_exactness(&pol, &three, &other).is_err());
 }
 
 // Bound keys: every colouring is discrete.

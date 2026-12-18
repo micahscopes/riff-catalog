@@ -34,6 +34,15 @@ a graph, a policy (a recipe name and a keys mode) and a set of dimensions, and c
 6. **A facet address.** A facet is a policy id and a set of dimensions. Its address is combined
    from the per-dimension `graph.full` digests or, where `mixed_pairs` flags the facet, built from
    the joint digest. The two kinds are hashed under different tags.
+7. **Exactness**, never hashed. An address is exact when equal addresses imply the same graph at
+   that facet (up to hash collisions), not only graphs that colour refinement cannot tell apart.
+   A colouring is *discrete* when every node ends with a colour of its own, read from the final
+   colours after refinement has stopped. The bits are: the bare shape is discrete (`shape_discrete`);
+   the final colouring of each dimension is discrete (`graph_discrete`); and the colouring of each
+   joint graph is discrete (the `discrete` field of a joint pass). `facet_is_exact` decides from
+   them: a discrete shape makes every facet exact; a facet that needs the joint pass is exact when
+   its joint pass is discrete; a facet that combines is exact when it has one dimension and that
+   dimension is discrete. `Address` pairs a facet address with the result.
 
 Colour refinement: every node has a colour, which is a digest. A round replaces each node's colour
 by a digest of its own colour, the sorted records of its outgoing edges and the sorted records of
@@ -66,43 +75,55 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 1638 checks PASS, 0 FAIL
+lockstep: 2254 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-1638 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
+2254 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
 its own count, so it does not move the lockstep one.
 
 ## What the check covers
 
-The test graphs are the 13 vectors in `golden/vectors.json`. Each is hashed under two policies
-(recipe `test/1`; keys `bound` and keys `free`), which gives 26 results.
+The test graphs are the 14 vectors in `golden/vectors.json`. Each is hashed under two policies
+(recipe `test/1`; keys `bound` and keys `free`), which gives 28 results.
 
 | Compared | Checks |
 | --- | --- |
 | BLAKE3 against the 15 values baked into `Hash/Blake3Test.lean` (one check for all 15) | 1 |
 | BLAKE3 against the Rust `blake3` crate, 15 input lengths | 15 |
 | policy ids | 2 |
-| `graph.full` digest, 5 dimensions x 26 results | 130 |
-| bare-shape digest | 26 |
-| `mixed_pairs` mask | 26 |
-| number of stored joint digests | 26 |
-| each stored joint digest | 32 |
-| facets, 4 per result (104), 4 checks each | 416 |
-| number of nodes, 26 results | 26 |
-| per node: own-facts digests, reached-content digests, component digests (150 nodes x 3) | 450 |
-| per node: position of its component (150 nodes) | 150 |
-| number of components, 26 results | 26 |
-| per component: members, digests (130 components x 2) | 260 |
-| edges between components: the whole list, in order, 26 results | 26 |
-| every such edge goes to a lower component index, 26 results | 26 |
-| total | 1638 |
+| `graph.full` digest, 5 dimensions x 28 results | 140 |
+| bare-shape digest | 28 |
+| `mixed_pairs` mask | 28 |
+| number of stored joint digests | 28 |
+| each stored joint digest | 48 |
+| facets, 4 per result (112), 4 checks each | 448 |
+| number of nodes, 28 results | 28 |
+| per node: own-facts digests, reached-content digests, component digests (158 nodes x 3) | 474 |
+| per node: position of its component (158 nodes) | 158 |
+| number of components, 28 results | 28 |
+| per component: members, digests (138 components x 2) | 276 |
+| edges between components: the whole list, in order, 28 results | 28 |
+| every such edge goes to a lower component index, 28 results | 28 |
+| bare shape is discrete (`shape_discrete`), 28 results | 28 |
+| number of dimensions with a recorded discreteness, 28 results | 28 |
+| the final colouring of a dimension is discrete (`graph_discrete`), 5 dimensions x 28 results | 140 |
+| each stored joint pass is discrete (`discrete`) | 48 |
+| facets: the `exact` bit together with the address, 112 facets | 112 |
+| facets: `facet_exact` from the hashes alone, 112 facets | 112 |
+| the one-call `graph_address_with_exactness`, `full` facet, 28 results | 28 |
+| total | 2254 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
 recorded one; the function that builds a combined address refuses exactly when a joint digest is
-needed; the address digest.
+needed; the address digest. Two more checks follow for each facet. First, the `exact` bit of the address
+returned by `facetAddressWithExactness` equals the recorded bit, and its address equals the recorded address.
+Second, `facetExact`, which has only the hashes and no joint pass, equals the recorded bit for a facet that
+combines and is false for a facet that needs the joint pass (the case `facet_exact` cannot answer, and the
+reason for `facetAddressWithExactness`). For the `full` facet, `graphAddressWithExactness` (which hashes the
+graph itself) is also checked against the recorded address and bit.
 
 The test graphs: `empty`; `single_node`; `golden_fixture` (parent, child, `reference` edge);
 `dup_children_1_2` and `dup_children_2_1` (a parent with two children under the same label and
@@ -112,7 +133,9 @@ ordinal, constants 1, 2 versus 2, 1); `dep_cycle` and `symmetric_scc_with_tail` 
 each); `mixed_values` (text, negative
 `i64` and bytes values, an `origin` edge, which `graph.full` leaves out, and a `call` edge);
 `joint_pairs_a`, `joint_pairs_b` and `joint_three_way` (children that the bare shape cannot tell
-apart, differing in names and types, or in kind, names and a constant); `large_mixed`, below.
+apart, differing in names and types, or in kind, names and a constant); `joint_twins` (three such
+children, two of which agree in names and types and differ in a constant, so that the joint pass at
+names and types is flagged but not discrete); `large_mixed`, below.
 `u64` and `bool` values occur in `single_node`.
 
 `large_mixed` has 45 nodes, 38 child edges and 25 other edges, built by `large_mixed_ops()` in the Rust test. It
@@ -125,7 +148,8 @@ edges from the chain, the fan and the first cycle into the others (one repeated)
 `data` and one `origin` edge; and structurally identical sibling subtrees (three under distinct ordinals, two
 under one label and ordinal). Its mask is 0 under both keys modes.
 
-Under free keys the last three graphs have masks 32, 32 and 19. The `full` and `names_types`
+Under free keys `joint_pairs_a`, `joint_pairs_b` and `joint_three_way` have masks 32, 32 and 19, and
+`joint_twins` has mask 176. The `full` and `names_types`
 facets (first two) and the `full` and `names_blind` facets (third) are answered by the joint digest.
 Under bound keys the keys tell the children apart, and every mask is 0, as it is for all other
 results.
@@ -241,15 +265,15 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Schema.lean` | `crates/riff-catalog-schema/src/{dimension,value,text,key,graph}.rs` |
 | `Riffcat/Policy.lean` | `policy.rs`; `SCHEMA_VERSION` from `lib.rs` |
 | `Riffcat/Encode.lean` | `encode.rs`; `HashPolicy::policy_id` from `policy.rs` |
-| `Riffcat/Hash.lean` | `hash/mod.rs` |
+| `Riffcat/Hash.lean` | `hash/mod.rs` (`digest_graph`, `facet_is_exact`, `joint_pass`, `joint_passes`) |
 | `Riffcat/Hash/Types.lean` | `DimensionDigests` in `hash/mod.rs` |
 | `Riffcat/Hash/View.lean` | `hash/view.rs` |
 | `Riffcat/Hash/Local.lean` | `hash/local.rs` (step 1) |
 | `Riffcat/Hash/Scc.lean` | `hash/scc.rs` |
 | `Riffcat/Hash/Wl.lean` | `hash/wl.rs` |
 | `Riffcat/Hash/Condensed.lean` | `hash/condensed.rs` (step 2) |
-| `Riffcat/Hash/GraphDigest.lean` | `hash/graph_digest.rs` (step 3) |
-| `Riffcat/Reference.lean` | `reference.rs`; parts of `hash/mod.rs` |
+| `Riffcat/Hash/GraphDigest.lean` | `hash/graph_digest.rs` (step 3; `isDiscrete` is `is_discrete`) |
+| `Riffcat/Reference.lean` | `reference.rs` (including `Address`); parts of `hash/mod.rs` (`needs_joint`, `facet_address`, `facet_exact`, `facet_address_with_exactness`, `graph_address_with_exactness`) |
 | `Riffcat/Claims.lean` | `crates/riff-catalog-claims/src/{subject,scope,link,check,attest,claim}.rs`: the id functions only |
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
 | `Riffcat/Hash/Blake3Test.lean` | none |
@@ -260,8 +284,10 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `unit.rs`, `error.rs`,
 `serde_pairs.rs`; in `hash/mod.rs`, `DigestRequest`, `check_acyclic` and `check_recipe`; in
 `reference.rs`, `ArtifactRef`; and `index.rs`, `meta.rs`, `root.rs`. The Lean `Facet`,
-`FacetAddress` and `AddressValue` are in `Reference.lean`, together with the `needs_joint` and
-`facet_address` functions that `hash/mod.rs` defines.
+`FacetAddress`, `AddressValue` and `Address` are in `Reference.lean`, together with the `needs_joint`,
+`facet_address`, `facet_exact` and `*_with_exactness` functions that `hash/mod.rs` defines. The plain
+`graph_address` (which returns only the digest) has no Lean counterpart; `graphAddressWithExactness` is the
+one-call function.
 
 - `Scc.lean` is the iterative Tarjan of the Rust code. The fold relies on its emission order:
   every component a component reaches is emitted before it. The edges between components expose this:
@@ -312,7 +338,7 @@ a fuel argument, text is compared and joined as UTF-8 bytes, and the one sort is
   `crates/riff-catalog-core/tests/lean_vectors.rs`: `cargo test` fails when the engine's digests on
   these graphs no longer match the committed file, and the file is brought up to date only by
   regenerating it and running `lake exe check`.
-- Twelve of the 13 test graphs are small: at most 5 nodes, and cycles only of length 2. Only
+- Thirteen of the 14 test graphs are small: at most 5 nodes, and cycles only of length 2. Only
   `large_mixed` (45 nodes, cycles of 3 and 5 nodes, a field in the structure dimension) is larger. The graphs
   use one recipe name, node keys of the `entity` kind only (not `derived`), edge roles `reference`,
   `dependency`, `call`, `data` and `origin` only (not `graph`, `control`), and always request all five dimensions.

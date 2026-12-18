@@ -7,7 +7,10 @@ graph, recomputes every digest with the Lean spec, and compares byte for byte
 against the Rust-produced expectations: per-dimension graph digests, the bare
 shape digest, the mixed-pairs mask, the stored joint digests, and every facet
 address (combined or joint, as recorded; Lean's own needs-joint decision must
-agree with the recorded one). Also verifies the pure-Lean BLAKE3 against:
+agree with the recorded one). The exactness bits are compared too: whether the
+bare shape and each dimension have a discrete colouring, whether each stored
+joint pass does, and whether each facet address is exact (through the facet
+function, the one-call function and the hashes-only `facetExact`). Also verifies the pure-Lean BLAKE3 against:
   - the official known-answer vectors baked into the spec, and
   - the `blake3_kats` section of vectors.json (the SAME `blake3` crate riffcat
     ships), so the two BLAKE3s are pinned to each other.
@@ -216,6 +219,10 @@ def Value.asStr! : Value → String
 def Value.asInt! : Value → Int
   | .num n => n
   | _ => 0
+
+def Value.asBool! : Value → Bool
+  | .bool b => b
+  | _ => false
 
 def Value.asArr! : Value → Array Value
   | .arr xs => xs
@@ -580,13 +587,31 @@ partial def main : IO UInt32 := do
           else
             IO.println s!"vector {name}/{label} mixed_pairs: FAIL expected {expectedMask} got {gh.mixedPairs.toNat}"
             c := { c with fail := c.fail + 1 }
-          -- stored joint digests of the flagged dimension sets
+          -- whether the colouring of the bare shape, and of each dimension, names
+          -- every node
+          c ← check c s!"vector {name}/{label} shape discrete"
+            (let want := (res.field "shape_discrete").asBool!
+             if gh.shapeDiscrete == want then none
+             else some s!"expected {want} got {gh.shapeDiscrete}")
+          let expectedDiscrete := (res.field "graph_discrete").asArr!
+          c ← check c s!"vector {name}/{label} discrete dimension count"
+            (if expectedDiscrete.size == gh.graph.length then none
+             else some s!"expected {expectedDiscrete.size} dimensions, got {gh.graph.length}")
+          for de in expectedDiscrete do
+            let dim := dimOfStr (de.field "dim").asStr!
+            let want := (de.field "discrete").asBool!
+            let got := gh.graphDiscrete.contains dim
+            c ← check c s!"vector {name}/{label} dim={dim.asStr} discrete"
+              (if got == want then none else some s!"expected {want} got {got}")
+          -- stored joint digests of the flagged dimension sets, with whether the
+          -- colouring of each joint graph is discrete
           let expectedJoint := (res.field "joint_digests").asArr!
-          match Hash.jointDigests p g gh with
+          match Hash.jointPasses p g gh with
           | .error e => do
             IO.println s!"vector {name}/{label} joint_digests: ERROR {e}"
             c := { c with fail := c.fail + 1 }
-          | .ok gotJoint =>
+          | .ok gotPasses =>
+            let gotJoint := gotPasses.map (fun (k, pass) => (k, pass.digest))
             if gotJoint.length == expectedJoint.size then c := { c with pass := c.pass + 1 }
             else
               IO.println s!"vector {name}/{label} joint_digests: FAIL expected {expectedJoint.size} entries got {gotJoint.length}"
@@ -599,6 +624,11 @@ partial def main : IO UInt32 := do
               else
                 IO.println s!"vector {name}/{label} joint digest {key}: FAIL expected {expected} got {got}"
                 c := { c with fail := c.fail + 1 }
+              let wantDiscrete := (je.field "discrete").asBool!
+              let gotDiscrete := (gotPasses.find? (fun (k, _) => k == key)).map (·.2.discrete)
+              c ← check c s!"vector {name}/{label} joint pass {key} discrete"
+                (if gotDiscrete == some wantDiscrete then none
+                 else some s!"expected {wantDiscrete} got {gotDiscrete}")
           -- facet ids + address digests
           for fe in (res.field "facets").asArr! do
             let fname := (fe.field "name").asStr!
@@ -634,6 +664,30 @@ partial def main : IO UInt32 := do
               else
                 IO.println s!"vector {name}/{label} facet {fname} address: FAIL expected {expectedAddr} got {gotAddr}"
                 c := { c with fail := c.fail + 1 }
+            -- the address with its exactness bit: the same address, and the bit
+            -- Rust records
+            let wantExact := (fe.field "exact").asBool!
+            c ← check c s!"vector {name}/{label} facet {fname} exact"
+              (match Hash.facetAddressWithExactness p g gh facet with
+               | .error e => some s!"ERROR {e}"
+               | .ok a =>
+                 if a.address.addressDigest.toHex != expectedAddr then
+                   some s!"address {a.address.addressDigest.toHex}, expected {expectedAddr}"
+                 else if a.exact != wantExact then some s!"expected {wantExact} got {a.exact}"
+                 else none)
+            -- from the hashes alone the bit is true only where the address
+            -- combines: a facet that needs the joint pass is never claimed
+            c ← check c s!"vector {name}/{label} facet {fname} exact from the hashes alone"
+              (let want := wantExact && mode == "combined"
+               if gh.facetExact facet == want then none
+               else some s!"expected {want} got {gh.facetExact facet}")
+            if fname == "full" then
+              c ← check c s!"vector {name}/{label} graph address with exactness"
+                (match Hash.graphAddressWithExactness p g facet with
+                 | .error e => some s!"ERROR {e}"
+                 | .ok a =>
+                   if a.address.addressDigest.toHex == expectedAddr && a.exact == wantExact then none
+                   else some s!"expected {expectedAddr} {wantExact}, got {a.address.addressDigest.toHex} {a.exact}")
           -- per-node digests: own facts, everything the node reaches, and the
           -- digests of its component
           let expectedNodes := (res.field "nodes").asArr!

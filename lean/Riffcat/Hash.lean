@@ -11,11 +11,13 @@ Per-dimension digest orchestration, mirroring
   - graph.full per dimension, with the final colours of every node;
   - the bare shape digest and its colours, then the mixed-pairs mask;
   - assemble GraphHashes (policy id, per-node local/tree/component, components,
-    graph-level digests, shape digest, mixed-pairs mask).
+    graph-level digests, shape digest, mixed-pairs mask, and the unhashed
+    discreteness of the bare shape and of each dimension).
 
-The joint pass (`jointDigest`, `jointDigests`) and the mask helpers (`pairBit`,
-`maskNeedsJoint`, `dimensionsKey`) live here too, as in the Rust `hash/mod.rs`;
-the facet-level entry points that need `Facet` are in `Riffcat/Reference.lean`.
+The joint pass (`jointPass`, `jointDigest`, `jointPasses`, `jointDigests`), the mask
+helpers (`pairBit`, `maskNeedsJoint`, `dimensionsKey`) and the exactness decision
+(`facetIsExact`) live here too, as in the Rust `hash/mod.rs`; the facet-level entry
+points that need `Facet` are in `Riffcat/Reference.lean`.
 
 We model the dimension set as the canonical-ordered `Dimension.all` (the common
 case and what the golden vectors use). The Rust `DigestRequest` carries a
@@ -61,6 +63,13 @@ structure GraphHashes where
   /-- Pairs of dimensions that vary together inside one group of nodes the bare
   shape cannot tell apart (bit `pairBit`). Not hashed. -/
   mixedPairs : UInt32
+  /-- Whether the colouring of the bare shape gives every node a colour of its own.
+  Not hashed. Mirrors `GraphHashes::shape_discrete`. -/
+  shapeDiscrete : Bool
+  /-- The computed dimensions at which the final colouring of the whole-graph
+  refinement gives every node a colour of its own, in dimension order. Not hashed.
+  Mirrors `GraphHashes::graph_discrete`. -/
+  graphDiscrete : List Dimension
 deriving Inhabited
 
 /-- The position of the bit for a pair of distinct dimensions in
@@ -102,6 +111,24 @@ def dimensionsKey (dimensions : List Dimension) : String :=
   match dimensions with
   | [] => ""
   | d :: ds => strCat (d.asStr :: ds.foldr (fun e rest => "+" :: e.asStr :: rest) [])
+
+/-- Whether the address at a facet with these `dimensions` (canonical order) is
+exact, from the unhashed bits a graph carries: its mixed-pairs mask, whether its
+shape is discrete, the dimensions whose whole-graph colouring is discrete, and the
+`dimensionsKey` of every joint digest whose colouring is discrete. Mirrors
+`facet_is_exact`, the one place the decision is made. -/
+def facetIsExact (mixedPairs : UInt32) (shapeDiscrete : Bool) (graphDiscrete : List Dimension)
+    (jointDiscrete : List String) (dimensions : List Dimension) : Bool :=
+  if dimensions.isEmpty then false
+  -- discrete shape: the skeleton has no symmetry, for every dimension at once
+  else if shapeDiscrete then true
+  -- the address is the joint digest of the graph that keeps the facet's facts
+  else if maskNeedsJoint mixedPairs dimensions then
+    jointDiscrete.any (fun key => decide (key = dimensionsKey dimensions))
+  -- the address combines the per-dimension digests: one dimension, discrete
+  else
+    decide (dimensions.length = 1)
+      && dimensions.all (fun d => graphDiscrete.any (fun e => decide (e = d)))
 
 /-- For every group of nodes the bare shape cannot tell apart, which dimensions
 vary inside it; every pair of dimensions that vary inside one group is
@@ -154,6 +181,10 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
   -- the bare shape, and which dimensions vary inside shape-equal groups
   let (shape, shapeColours) ← shapeDigest policy g v
   let mixed := mixedPairs shapeColours colours
+  -- derived from the final colours; nothing here is hashed
+  let shapeDiscrete := isDiscrete shapeColours
+  let graphDiscrete : List Dimension :=
+    (colours.filter (fun (_, c) => isDiscrete c)).map (·.1)
   -- per-node bundles
   let nodes : List (NodeKey × NodeHashes) :=
     (List.range n).foldl (fun nodes id =>
@@ -171,15 +202,26 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
     graph := graphDigests
     shape := shape
     mixedPairs := mixed
+    shapeDiscrete := shapeDiscrete
+    graphDiscrete := graphDiscrete
   }
 
+/-- A joint digest and whether its colouring is discrete: whether the graph that
+keeps the facet's facts has a colour of its own for every node. Not hashed.
+Mirrors `JointDigest`. -/
+structure JointDigest where
+  digest : Digest
+  discrete : Bool
+deriving Inhabited
+
 /-- The joint pass: hash the graph with all of `dimensions`' facts as one
-dimension. Every kept fact moves into the Structure bin under a name prefixed by
-its dimension (`<dimension>/<name>`); kinds are kept only when Structure is among
-the dimensions, else `_`. The skeleton (keys, children, edges) is unchanged.
-Mirrors `joint_digest`. -/
-def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
-    : Except String Digest := do
+dimension, and report whether the colouring of that graph is discrete. Every kept
+fact moves into the Structure bin under a name prefixed by its dimension
+(`<dimension>/<name>`); kinds are kept only when Structure is among the
+dimensions, else `_`. The skeleton (keys, children, edges) is unchanged.
+Mirrors `joint_pass`. -/
+def jointPass (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Except String JointDigest := do
   let hasStructure := dimensions.contains Dimension.structure_
   let nodes : List Node := g.nodes.map (fun node =>
     let kind : Name := if hasStructure then node.kind else ⟨"_"⟩
@@ -193,30 +235,44 @@ def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
     { graphKey := g.graphKey, nodes := nodes, children := g.children, edges := g.edges }
   let hashes ← digestGraph policy g.graphKey joint [Dimension.structure_]
   match hashes.graph.get Dimension.structure_ with
-  | some d => return d
+  | some d =>
+    return { digest := d
+             discrete := hashes.graphDiscrete.any (fun e => decide (e = Dimension.structure_)) }
   | none => .error "structure requested"
 
-/-- The joint digest of every set of computed dimensions the mask flags, keyed by
-`dimensionsKey`, sorted by key (Rust `BTreeMap<String, Digest>` order). Empty for
-a graph with no flagged pair. Mirrors `joint_digests`. -/
-def jointDigests (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
-    : Except String (List (String × Digest)) := do
+/-- The joint digest of the graph that keeps `dimensions`' facts. Mirrors
+`joint_digest`. -/
+def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Except String Digest := do
+  return (← jointPass policy g dimensions).digest
+
+/-- The joint pass of every set of computed dimensions the mask flags, keyed by
+`dimensionsKey`, sorted by key (Rust `BTreeMap<String, JointDigest>` order). Empty
+for a graph with no flagged pair. Mirrors `joint_passes`. -/
+def jointPasses (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
+    : Except String (List (String × JointDigest)) := do
   if decide (hashes.mixedPairs = 0) then
     return []
   let computed : Array Dimension := (hashes.graph.map (·.1)).toArray
   -- every non-empty subset of the computed dimensions, as a number whose bit `i`
   -- (in the sense of `/ 2 ^ i % 2`) says whether dimension `i` is in it
   let out ← (List.range (2 ^ computed.size - 1)).foldlM
-    (fun (out : Array (String × Digest)) k => do
+    (fun (out : Array (String × JointDigest)) k => do
       let subset := k + 1
       let dimensions : List Dimension :=
         ((List.range computed.size).filter (fun i => decide (subset / 2 ^ i % 2 = 1))).map
           (fun i => computed[i]!)
       if decide (dimensions.length > 1) && maskNeedsJoint hashes.mixedPairs dimensions then
-        return out.push (dimensionsKey dimensions, ← jointDigest policy g dimensions)
+        return out.push (dimensionsKey dimensions, ← jointPass policy g dimensions)
       else
         return out) #[]
   return (sortArray (fun a b => bytesLt a.1.toUTF8 b.1.toUTF8) out).toList
+
+/-- The joint digest of every set of computed dimensions the mask flags, keyed by
+`dimensionsKey`, sorted by key. Mirrors `joint_digests`. -/
+def jointDigests (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
+    : Except String (List (String × Digest)) := do
+  return (← jointPasses policy g hashes).map (fun (key, pass) => (key, pass.digest))
 
 end Hash
 end Riffcat

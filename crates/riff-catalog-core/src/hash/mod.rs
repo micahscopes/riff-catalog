@@ -19,7 +19,7 @@ use crate::error::CatalogError;
 use crate::graph::Graph;
 use crate::key::{GraphKey, NodeKey};
 use crate::policy::{HashPolicy, PolicyId};
-use crate::reference::{Facet, FacetAddress};
+use crate::reference::{Address, Facet, FacetAddress};
 use crate::text::Digest;
 
 pub use scoped::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
@@ -707,15 +707,53 @@ pub fn facet_address(
     Ok(FacetAddress::joint(facet.clone(), joint_digest(policy, graph, &facet.dimensions)?))
 }
 
+/// [`facet_address`] with whether the address is exact (see [`Address`]), from
+/// the same bits a graph carries: the one decision is [`facet_is_exact`]. Where
+/// the facet needs the joint pass, the joint digest and whether its colouring is
+/// discrete come from the same [`joint_pass`] that gives the address, so the
+/// answer does not depend on the caller threading joint bits through
+/// [`GraphHashes::facet_exact_with_joint`].
+pub fn facet_address_with_exactness(
+    policy: &HashPolicy,
+    graph: &Graph,
+    hashes: &GraphHashes,
+    facet: &Facet,
+) -> Result<Address, CatalogError> {
+    if facet.policy_id != hashes.policy_id || !hashes.needs_joint(facet) {
+        return Ok(Address { address: hashes.facet_address(facet)?, exact: hashes.facet_exact(facet) });
+    }
+    let pass = joint_pass(policy, graph, &facet.dimensions)?;
+    let joint_discrete: BTreeSet<String> =
+        if pass.discrete { BTreeSet::from([dimensions_key(&facet.dimensions)]) } else { BTreeSet::new() };
+    Ok(Address {
+        address: FacetAddress::joint(facet.clone(), pass.digest),
+        exact: hashes.facet_exact_with_joint(facet, &joint_discrete),
+    })
+}
+
 /// The address of a graph at a facet, in one call: hashes every dimension and
 /// combines the ones the facet keeps.
 ///
 /// To ask about several facets of one graph, call [`digest_graph`] once and
 /// [`facet_address`] for each facet; that hashes the graph only once.
 pub fn graph_address(policy: &HashPolicy, graph: &Graph, facet: &Facet) -> Result<Digest, CatalogError> {
+    Ok(graph_address_with_exactness(policy, graph, facet)?.address.address_digest())
+}
+
+/// [`graph_address`] with whether the address is exact: the whole answer for
+/// one graph and one facet in one call. The address is the same as
+/// [`graph_address`] gives; see [`Address`] for what the bit promises.
+///
+/// To ask about several facets of one graph, call [`digest_graph`] once and
+/// [`facet_address_with_exactness`] for each facet.
+pub fn graph_address_with_exactness(
+    policy: &HashPolicy,
+    graph: &Graph,
+    facet: &Facet,
+) -> Result<Address, CatalogError> {
     let request = DigestRequest::all_dimensions(graph.graph_key.clone(), policy.clone());
     let hashes = digest_graph(&request, graph)?.hashes;
-    Ok(facet_address(policy, graph, &hashes, facet)?.address_digest())
+    facet_address_with_exactness(policy, graph, &hashes, facet)
 }
 
 /// The joint digest of every set of computed dimensions the mask flags, keyed

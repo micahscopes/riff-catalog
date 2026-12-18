@@ -19,15 +19,19 @@ depends on the library, so the library can be audited without it (see "Auditing 
 The first run builds for a few minutes. A passing run ends with:
 
 ```
-lockstep: 1638 checks PASS, 0 FAIL
+lockstep: 2254 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
 ## What it checks
 
-- 13 test graphs (12 small ones and one of 45 nodes), each hashed with bound keys and with free keys.
+- 14 test graphs (13 small ones and one of 45 nodes), each hashed with bound keys and with free keys.
 - For each: the hash per dimension, the bare-shape hash, and the addresses of four facets.
+- For each: whether an address is exact, meaning that equal addresses imply the same graph rather than only
+  graphs that colour refinement cannot tell apart. That is the bits for the bare shape and for each dimension
+  (whether every node ends with a colour of its own), the same bit for each stored joint pass, and the
+  resulting `exact` bit of each of the four facet addresses.
 - For each node: its own-facts digest, the digest of everything it reaches, its component's digests, and
   its component's position; for each component, its members and digests; and the edges between
   components.
@@ -59,7 +63,7 @@ the layouts agree for every record.
 
 ## What it does not show
 
-- It is evidence about those 13 graphs, and the 13 claims records, only. Twelve are small (at most five nodes);
+- It is evidence about those 14 graphs, and the 13 claims records, only. Thirteen are small (at most five nodes);
   one has 45 nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is

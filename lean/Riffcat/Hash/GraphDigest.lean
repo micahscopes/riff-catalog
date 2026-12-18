@@ -22,6 +22,11 @@ which also return the final colour of every node, and by the bare shape
 record in bin `shape` (carrying the node key only when keys are bound), ending
 in `graph.full` in bin `shape`. The shape's colours tell which nodes the
 skeleton alone cannot tell apart.
+
+`isDiscrete` says whether a final colouring names every node (every node has a
+colour of its own). It is a property of the final colours only, read after the
+refinement has stopped; `Riffcat/Hash.lean` records it for the bare shape and for
+each dimension, and the exactness of an address is decided from those bits.
 -/
 
 import Riffcat.Core
@@ -66,6 +71,11 @@ private def edgeRecord (e : SkeletonEdge) (endColour : Digest) : ByteArray :=
 
 private def classCount (colours : Array Digest) : Nat :=
   countDistinct (colours.toList.map (fun d => d.bytes))
+
+/-- Whether every node has a colour of its own. A graph with no node is
+discrete. Mirrors `is_discrete`. -/
+def isDiscrete (colours : Array Digest) : Bool :=
+  decide (classCount colours = colours.size)
 
 /-- One recoloring round of the skeleton: every node takes in the colours of
 its neighbours along `edges`, in both directions. -/

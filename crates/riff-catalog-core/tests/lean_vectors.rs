@@ -20,8 +20,9 @@
 //! riffcat actually ships.
 
 use riff_catalog_core::{
-    AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey, Facet,
-    Graph, GraphKey, HashPolicy, Keys, NodeKey, digest_graph, facet_address, joint_digests,
+    Address, AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey,
+    Facet, Graph, GraphKey, HashPolicy, Keys, NodeKey, digest_graph, facet_address_with_exactness,
+    joint_passes,
 };
 
 const VECTORS_PATH: &str = "../../lean/golden/vectors.json";
@@ -742,6 +743,34 @@ fn corpus() -> Vec<Vector> {
                 child(o, "p", "arg", 0, o, "b"),
             ],
         },
+        // 8d. case (iv): three children under one label and ordinal, in which
+        //     names, types and constants all vary, so every pair of the three is
+        //     flagged. Children a and b agree in names and in types and differ
+        //     only in a constant. The joint pass at {names, types} keeps a twin
+        //     pair, so that address is flagged and inexact; the joint pass at
+        //     {names, constants} and at the full facet tells every child apart,
+        //     so those addresses are flagged and exact.
+        Vector {
+            name: "joint_twins",
+            graph_key: ("test.unit", "g", "unit:0", "unit"),
+            ops: vec![
+                node("n", o, "p", "call"),
+                node("n", o, "a", "op"),
+                node("n", o, "b", "op"),
+                node("n", o, "c", "op"),
+                ftext(o, "a", Names, "n", "add"),
+                ftext(o, "a", Types, "t", "u8"),
+                fu64(o, "a", Constants, "v", 1),
+                ftext(o, "b", Names, "n", "add"),
+                ftext(o, "b", Types, "t", "u8"),
+                fu64(o, "b", Constants, "v", 2),
+                ftext(o, "c", Names, "n", "mul"),
+                ftext(o, "c", Types, "t", "u16"),
+                child(o, "p", "arg", 0, o, "a"),
+                child(o, "p", "arg", 0, o, "b"),
+                child(o, "p", "arg", 0, o, "c"),
+            ],
+        },
         // 9. a larger graph: a deep chain, a node with many ordered children,
         //    fields in every dimension (one record over 3 KB), cycles of
         //    dependency and of reference edges, edges between components and
@@ -843,7 +872,8 @@ fn render_vectors() -> (String, usize) {
             .map(|o| format!("        {}", o.to_json()))
             .collect();
         // per applicable policy: shape digest + mixed-pairs mask, graph digests,
-        // joint digests, facet ids/addresses
+        // joint digests, facet ids/addresses, and the exactness bits (the bare
+        // shape, each dimension, each joint pass and each facet address)
         let mut results: Vec<String> = Vec::new();
         for (label, p) in &pols {
             if let Some(digests) = try_digests(p, &gk, &g) {
@@ -869,24 +899,49 @@ fn render_vectors() -> (String, usize) {
                 ];
                 let mut facet_json: Vec<String> = Vec::new();
                 for (fname, facet) in facets.iter() {
-                    let addr = facet_address(p, &g, hashes, facet).unwrap();
+                    let Address {
+                        address: addr,
+                        exact,
+                    } = facet_address_with_exactness(p, &g, hashes, facet).unwrap();
                     let mode = match addr.value {
                         AddressValue::Combined(_) => "combined",
                         AddressValue::Joint(_) => "joint",
                     };
                     facet_json.push(format!(
-                        r#"{{"name":"{}","facet_id":"{}","mode":"{}","address_digest":"{}"}}"#,
+                        r#"{{"name":"{}","facet_id":"{}","mode":"{}","address_digest":"{}","exact":{}}}"#,
                         fname,
                         facet.facet_id().to_hex(),
                         mode,
-                        addr.address_digest().to_hex()
+                        addr.address_digest().to_hex(),
+                        exact
                     ));
                 }
-                // the stored joint digests of the flagged dimension sets
-                let joint_json: Vec<String> = joint_digests(p, &g, hashes)
+                // the stored joint digests of the flagged dimension sets, with
+                // whether the colouring of each joint graph is discrete
+                let joint_json: Vec<String> = joint_passes(p, &g, hashes)
                     .unwrap()
                     .iter()
-                    .map(|(key, h)| format!(r#"{{"key":"{}","digest":"{}"}}"#, key, h.to_hex()))
+                    .map(|(key, pass)| {
+                        format!(
+                            r#"{{"key":"{}","digest":"{}","discrete":{}}}"#,
+                            key,
+                            pass.digest.to_hex(),
+                            pass.discrete
+                        )
+                    })
+                    .collect();
+                // whether the final colouring of each computed dimension gives
+                // every node a colour of its own (every dimension is listed)
+                let graph_discrete_json: Vec<String> = hashes
+                    .graph
+                    .iter()
+                    .map(|(d, _)| {
+                        format!(
+                            r#"{{"dim":"{}","discrete":{}}}"#,
+                            d.as_str(),
+                            hashes.graph_discrete.contains(d)
+                        )
+                    })
                     .collect();
                 // Per-node digests (own facts, everything reached, the node's
                 // component) and the components, which the whole-graph digests
@@ -952,10 +1007,12 @@ fn render_vectors() -> (String, usize) {
                     })
                     .collect();
                 results.push(format!(
-                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}], \"component_edges\": [{}]}}",
+                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"shape_discrete\": {}, \"graph_discrete\": [{}], \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}], \"component_edges\": [{}]}}",
                     label,
                     hashes.shape.to_hex(),
                     hashes.mixed_pairs,
+                    hashes.shape_discrete,
+                    graph_discrete_json.join(", "),
                     dim_json.join(", "),
                     joint_json.join(", "),
                     facet_json.join(", "),

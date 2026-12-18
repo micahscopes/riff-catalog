@@ -43,8 +43,8 @@ pub use index::{
 pub use key::{EntityKey, GraphKey, NodeKey};
 pub use hash::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
 pub use hash::{
-    JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_is_exact,
-    graph_address,
+    JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_address_with_exactness,
+    facet_is_exact, graph_address, graph_address_with_exactness,
     joint_digest, joint_digests, joint_graph, joint_pass, joint_passes, mask_needs_joint, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};
@@ -53,7 +53,7 @@ pub use recipe::{
     ValueType, Violation,
 };
 pub use record::FingerprintRecord;
-pub use reference::{AddressValue, ArtifactRef, Facet, FacetAddress};
+pub use reference::{Address, AddressValue, ArtifactRef, Facet, FacetAddress};
 pub use root::set_root;
 pub use text::{Digest, Name};
 pub use unit::{Status, Unit, read_units, write_units};

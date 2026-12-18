@@ -3,8 +3,10 @@ Self-describing references, mirroring `crates/riff-catalog-core/src/reference.rs
 
 Mirrors: Facet, facet_id, AddressValue, FacetAddress::new / ::joint +
 address_digest, the combined projection of graph-level digests onto a facet
-(`GraphHashes::needs_joint`, `GraphHashes::facet_address`), and the free
-`facet_address` that falls back to the joint pass.
+(`GraphHashes::needs_joint`, `GraphHashes::facet_address`), the free
+`facet_address` that falls back to the joint pass, `Address` (an address with
+whether it is exact), `GraphHashes::facet_exact` / `facet_exact_with_joint`, and
+`facet_address_with_exactness` / `graph_address_with_exactness`.
 
 `dimensions` is a sorted set in Rust (`BTreeSet<Dimension>` iterated in
 `Dimension` order); we keep a canonical-ordered list (filter `Dimension.all`).
@@ -135,5 +137,55 @@ def Hash.facetAddress (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
   if !(facet.policyId == gh.policyId) || !gh.needsJoint facet then
     return ← gh.facetAddress facet
   return FacetAddress.joint facet (← Hash.jointDigest policy g facet.dimensions)
+
+/-- A graph's address at a facet together with whether that address is exact.
+Mirrors `Address` in `reference.rs`.
+
+The law: invariance always (graphs that are the same once only the facet's facts
+are kept have equal addresses), and injectivity up to hash collision when `exact`
+(equal addresses then mean the same graph in that sense). When `exact` is false,
+equal addresses mean only that colour refinement cannot tell the graphs apart.
+The bit is derived after hashing and is not part of any address or id. -/
+structure Address where
+  address : FacetAddress
+  exact : Bool
+deriving Inhabited
+
+/-- Whether the address of this graph at `facet` is exact, given the
+`dimensionsKey` of every joint pass whose colouring is discrete. False for a facet
+of another policy and for a facet with a dimension that was not computed. Mirrors
+`GraphHashes::facet_exact_with_joint`. -/
+def Hash.GraphHashes.facetExactWithJoint (gh : Hash.GraphHashes) (facet : Facet)
+    (jointDiscrete : List String) : Bool :=
+  facet.policyId == gh.policyId
+    && facet.dimensions.all (fun d => (gh.graph.get d).isSome)
+    && Hash.facetIsExact gh.mixedPairs gh.shapeDiscrete gh.graphDiscrete jointDiscrete
+         facet.dimensions
+
+/-- `facetExactWithJoint` with no joint pass known: false for every facet that needs
+the joint pass. Mirrors `GraphHashes::facet_exact`. -/
+def Hash.GraphHashes.facetExact (gh : Hash.GraphHashes) (facet : Facet) : Bool :=
+  gh.facetExactWithJoint facet []
+
+/-- `Hash.facetAddress` with whether the address is exact. Where the facet needs the
+joint pass, the joint digest and whether its colouring is discrete come from the
+same `Hash.jointPass`. Mirrors `facet_address_with_exactness`. -/
+def Hash.facetAddressWithExactness (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
+    (facet : Facet) : Except String Address := do
+  if !(facet.policyId == gh.policyId) || !gh.needsJoint facet then
+    return { address := ← gh.facetAddress facet, exact := gh.facetExact facet }
+  let pass ← Hash.jointPass policy g facet.dimensions
+  let jointDiscrete : List String :=
+    if pass.discrete then [Hash.dimensionsKey facet.dimensions] else []
+  return { address := FacetAddress.joint facet pass.digest
+           exact := gh.facetExactWithJoint facet jointDiscrete }
+
+/-- The address of a graph at a facet and whether it is exact, in one call: hashes
+every dimension, then `Hash.facetAddressWithExactness`. Mirrors
+`graph_address_with_exactness`. -/
+def Hash.graphAddressWithExactness (policy : HashPolicy) (g : Graph) (facet : Facet)
+    : Except String Address := do
+  let gh ← Hash.digestGraph policy g.graphKey g Dimension.all
+  Hash.facetAddressWithExactness policy g gh facet
 
 end Riffcat

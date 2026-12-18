@@ -191,6 +191,32 @@ impl FacetAddress {
     }
 }
 
+/// A graph's address at a facet together with whether that address is exact.
+///
+/// The law it states, for two graphs `a` and `b` under one policy and facet:
+///
+/// - Invariance, always: graphs that are the same once only the facet's facts
+///   are kept (isomorphic under [`Keys::Free`](crate::policy::Keys::Free),
+///   equal under [`Keys::Bound`](crate::policy::Keys::Bound)) have equal
+///   addresses.
+/// - Injectivity, when `exact` is true: if the address of `a` is equal to the
+///   address of `b`, the two graphs are the same in that sense, up to BLAKE3
+///   collisions. When `exact` is false the addresses are equal at least for
+///   graphs that colour refinement cannot tell apart, which is weaker than
+///   isomorphic; nothing more is claimed.
+///
+/// The bit is about this graph, not about the other one: it is true when the
+/// colouring behind this graph's address names every node (see
+/// [`GraphHashes::facet_exact`](crate::hash::GraphHashes::facet_exact)). It is
+/// derived after hashing and is never part of an address or of any id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Address {
+    /// The address, as [`FacetAddress`] has always been.
+    pub address: FacetAddress,
+    /// Whether equal addresses of this facet imply the same graph.
+    pub exact: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
