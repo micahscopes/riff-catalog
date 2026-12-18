@@ -13,6 +13,18 @@
   `residual_components()` lists the components. The report is conservative: a ring of identical nodes is listed
   although its digest is exact. It does not cover the addresses of whole graphs, which refine colours over shared
   nodes and flat edges as well. Nothing in it is hashed.
+- `node_addresses(policy, graph, facet)` gives the address of every node at a facet, as a `NodeAddress`: a digest and an
+  `exact` bit. The digest covers the node, what it reaches along child links and dependency edges, and only the
+  facet's facts. For a facet of several dimensions it is taken from the graph that holds all the facet's facts at once
+  (`joint_graph`), because the per-dimension digests of a node cannot tell apart two nodes that carry the same facts
+  but pair them differently: two parents whose children have the names a, b and the types X, Y, paired as (a, X), (b, Y)
+  under one parent and as (a, Y), (b, X) under the other, have equal digests at `names` and at `types` and different
+  addresses at both together. A facet of one dimension has no pairing to get wrong, and its address is the node's
+  digest at that dimension. When `exact` is true, a node of any graph with an equal address starts the same fragment
+  once only the facet's facts are kept (isomorphic with free keys, equal with bound keys); when it is false, equal
+  addresses mean only that colour refinement cannot tell the fragments apart. The bit is the one `is_exact` gives for
+  the node's component, read in the graph that holds the facet's facts. The node's parents and its edges of other roles
+  are not part of the fragment.
 - The hashing result reports separately where the address of a whole graph is exact. `shape_discrete` says that the
   colouring of the bare shape gives every node a colour of its own: no two nodes can be exchanged by a symmetry, and
   every address of the graph is then exact. `graph_discrete` lists the dimensions at which the final colouring of

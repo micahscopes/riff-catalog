@@ -22,7 +22,7 @@
 use riff_catalog_core::{
     Address, AddressValue, Digest, DigestRequest, Dimension, DimensionDigests, EdgeRole, EntityKey,
     Facet, Graph, GraphKey, HashPolicy, Keys, NodeKey, digest_graph, facet_address_with_exactness,
-    joint_passes,
+    joint_passes, node_addresses,
 };
 
 const VECTORS_PATH: &str = "../../lean/golden/vectors.json";
@@ -916,6 +916,26 @@ fn render_vectors() -> (String, usize) {
                         exact
                     ));
                 }
+                // the address of every node at two facets: one of five dimensions
+                // and one of two, both through the joint pass
+                let node_addresses_json: Vec<String> = facets
+                    .iter()
+                    .filter(|(fname, _)| *fname == "full" || *fname == "names_types")
+                    .map(|(fname, facet)| {
+                        let nodes: Vec<String> = node_addresses(p, &g, facet)
+                            .unwrap()
+                            .iter()
+                            .map(|(key, address)| {
+                                format!(
+                                    r#"{{"key":"{}","digest":"{}"}}"#,
+                                    esc(&key.canonical_key()),
+                                    address.digest.to_hex()
+                                )
+                            })
+                            .collect();
+                        format!(r#"{{"facet":"{}","nodes":[{}]}}"#, fname, nodes.join(", "))
+                    })
+                    .collect();
                 // the stored joint digests of the flagged dimension sets, with
                 // whether the colouring of each joint graph is discrete
                 let joint_json: Vec<String> = joint_passes(p, &g, hashes)
@@ -1007,7 +1027,7 @@ fn render_vectors() -> (String, usize) {
                     })
                     .collect();
                 results.push(format!(
-                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"shape_discrete\": {}, \"graph_discrete\": [{}], \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"nodes\": [{}], \"components\": [{}], \"component_edges\": [{}]}}",
+                    "        {{\"policy\": \"{}\", \"shape\": \"{}\", \"mixed_pairs\": {}, \"shape_discrete\": {}, \"graph_discrete\": [{}], \"graph\": [{}], \"joint_digests\": [{}], \"facets\": [{}], \"node_addresses\": [{}], \"nodes\": [{}], \"components\": [{}], \"component_edges\": [{}]}}",
                     label,
                     hashes.shape.to_hex(),
                     hashes.mixed_pairs,
@@ -1016,6 +1036,7 @@ fn render_vectors() -> (String, usize) {
                     dim_json.join(", "),
                     joint_json.join(", "),
                     facet_json.join(", "),
+                    node_addresses_json.join(", "),
                     nodes_json.join(", "),
                     components_json.join(", "),
                     edges_json.join(", ")

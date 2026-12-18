@@ -19,7 +19,7 @@ depends on the library, so the library can be audited without it (see "Auditing 
 The first run builds for a few minutes. A passing run ends with:
 
 ```
-lockstep: 2254 checks PASS, 0 FAIL
+lockstep: 2626 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
@@ -35,6 +35,9 @@ ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 - For each node: its own-facts digest, the digest of everything it reaches, its component's digests, and
   its component's position; for each component, its members and digests; and the edges between
   components.
+- For each node: its address at the `full` facet and at the `names_types` facet, which is the digest of the
+  fragment the node starts when only the facet's facts are kept (`nodeAddresses`, the joint pass taken per
+  node).
 - The Lean version of BLAKE3 against known values and against the Rust `blake3` crate, on inputs of 0 to
   16385 bytes (17 chunks).
 

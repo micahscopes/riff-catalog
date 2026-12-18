@@ -45,7 +45,8 @@ pub use hash::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scope
 pub use hash::{
     JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_address_with_exactness,
     facet_is_exact, graph_address, graph_address_with_exactness,
-    joint_digest, joint_digests, joint_graph, joint_pass, joint_passes, mask_needs_joint, pair_bit,
+    NodeAddress, joint_digest, joint_digests, joint_graph, joint_node_digests, joint_pass, joint_passes,
+    mask_needs_joint, node_addresses, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};
 pub use recipe::{

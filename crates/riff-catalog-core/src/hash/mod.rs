@@ -855,3 +855,105 @@ pub fn joint_pass(
         discrete: hashes.graph_discrete.contains(&Dimension::Structure),
     })
 }
+
+/// The per-node digests of [`joint_graph`] under `policy`: what the joint pass
+/// folds, kept per node instead of as one graph digest. The facts of
+/// `dimensions` are all in the structure dimension of the result, so read the
+/// `tree` digest at [`Dimension::Structure`]. A node with a given key in the
+/// result is the node with that key in `graph`.
+pub fn joint_node_digests(
+    policy: &HashPolicy,
+    graph: &Graph,
+    dimensions: &BTreeSet<Dimension>,
+) -> Result<NodeDigests, CatalogError> {
+    let joint = joint_graph(graph, dimensions)?;
+    let request = DigestRequest::new(graph.graph_key.clone(), policy.clone(), [Dimension::Structure])?;
+    node_digests(&request, &joint)
+}
+
+/// A node's address at a facet together with whether that address is exact.
+///
+/// The bit is about this node, not about the one it is compared with: it is
+/// true when equal addresses of this facet imply the same fragment (see
+/// [`node_addresses`]). It is derived after hashing and is never part of an
+/// address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeAddress {
+    /// The node's context-free digest at the facet.
+    pub digest: Digest,
+    /// Whether the node's component is exact at the facet, as
+    /// [`GraphHashes::is_exact`] says for one dimension.
+    pub exact: bool,
+}
+
+/// The address of every node of `graph` at `facet`: the digest of the fragment
+/// the node starts, which is the node, what it reaches along child links and
+/// Dependency edges, and only the facet's facts. It is the node-level
+/// counterpart of [`facet_address`].
+///
+/// The law, for a facet of several dimensions:
+///
+/// ```text
+/// node_addresses(policy, graph, facet) = the `tree` digests, in the structure
+///                                        dimension, of node_digests(joint_graph(graph, facet.dimensions))
+/// ```
+///
+/// All the facts of the facet are hashed together in one graph, so a node
+/// address pairs the facts of different dimensions the way the graph does. Two
+/// nodes can agree in each dimension separately and still differ here: parents
+/// whose two children carry the names a, b and the types X, Y, paired as (a, X),
+/// (b, Y) in one and as (a, Y), (b, X) in the other, have equal digests at
+/// `names` and at `types` and different addresses at both. This is the
+/// node-level form of the obstruction [`GraphHashes::mixed_pairs`] reports for
+/// whole graphs; unlike [`facet_address`], which combines the per-dimension
+/// digests where the graph has no such pair, a node address always takes the
+/// joint pass for a facet of several dimensions, so that the address of a node
+/// does not depend on which other nodes its graph holds.
+///
+/// For a facet of one dimension there is no pairing to get wrong, and the
+/// address is the node's `tree` digest at that dimension, as
+/// [`node_digests`] gives it.
+///
+/// Equal addresses of two nodes, in one graph or in two, under one policy and
+/// facet, say that the two fragments are the same once only the facet's facts
+/// are kept (isomorphic under [`Keys::Free`](crate::policy::Keys::Free), equal
+/// under [`Keys::Bound`](crate::policy::Keys::Bound)), up to BLAKE3 collisions,
+/// when [`NodeAddress::exact`] is true for either node. The fragment is what the
+/// node reaches along child links and Dependency edges; the node's parents and
+/// edges of any other role are not part of it. When the bit is false, equal
+/// addresses mean only that colour refinement cannot tell the two fragments
+/// apart. As for [`GraphHashes::is_exact`], an address does not tell a reached
+/// node that several parents share from separate identical copies of it.
+///
+/// Fails when the facet is of another policy than `policy`, when it has no
+/// dimension, and for every reason hashing can fail.
+pub fn node_addresses(
+    policy: &HashPolicy,
+    graph: &Graph,
+    facet: &Facet,
+) -> Result<BTreeMap<NodeKey, NodeAddress>, CatalogError> {
+    if facet.policy_id != policy.policy_id() {
+        return Err(CatalogError::IndexPolicyMismatch {
+            expected: facet.policy_id.to_hex(),
+            actual: policy.policy_id().to_hex(),
+        });
+    }
+    let (folded, dimension) = match facet.dimensions.iter().copied().collect::<Vec<_>>()[..] {
+        [] => return Err(CatalogError::EmptyDimensions),
+        [dimension] => {
+            let request = DigestRequest::new(graph.graph_key.clone(), policy.clone(), [dimension])?;
+            (node_digests(&request, graph)?, dimension)
+        }
+        _ => (joint_node_digests(policy, graph, &facet.dimensions)?, Dimension::Structure),
+    };
+    folded
+        .nodes
+        .iter()
+        .map(|(key, hashes)| {
+            let digest = *hashes.tree.get(dimension).ok_or(CatalogError::MissingDimension {
+                dimension: dimension.as_str(),
+            })?;
+            Ok((key.clone(), NodeAddress { digest, exact: folded.is_exact(key, dimension) }))
+        })
+        .collect()
+}

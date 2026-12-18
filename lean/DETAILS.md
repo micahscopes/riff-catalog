@@ -75,12 +75,12 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 2254 checks PASS, 0 FAIL
+lockstep: 2626 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-2254 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
+2626 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
 its own count, so it does not move the lockstep one.
 
 ## What the check covers
@@ -102,6 +102,8 @@ The test graphs are the 14 vectors in `golden/vectors.json`. Each is hashed unde
 | number of nodes, 28 results | 28 |
 | per node: own-facts digests, reached-content digests, component digests (158 nodes x 3) | 474 |
 | per node: position of its component (158 nodes) | 158 |
+| number of nodes with an address, 2 facets x 28 results | 56 |
+| per node: its address at the `full` and `names_types` facets (158 nodes x 2) | 316 |
 | number of components, 28 results | 28 |
 | per component: members, digests (138 components x 2) | 276 |
 | edges between components: the whole list, in order, 28 results | 28 |
@@ -113,7 +115,7 @@ The test graphs are the 14 vectors in `golden/vectors.json`. Each is hashed unde
 | facets: the `exact` bit together with the address, 112 facets | 112 |
 | facets: `facet_exact` from the hashes alone, 112 facets | 112 |
 | the one-call `graph_address_with_exactness`, `full` facet, 28 results | 28 |
-| total | 2254 |
+| total | 2626 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
@@ -124,6 +126,11 @@ Second, `facetExact`, which has only the hashes and no joint pass, equals the re
 combines and is false for a facet that needs the joint pass (the case `facet_exact` cannot answer, and the
 reason for `facetAddressWithExactness`). For the `full` facet, `graphAddressWithExactness` (which hashes the
 graph itself) is also checked against the recorded address and bit.
+
+The node addresses (`nodeAddresses`) are recorded for two facets only, `full` and `names_types`; both take
+the joint pass, which hashes one graph holding all the facet's facts. Each node's address is
+checked against the Rust `node_addresses`. The exactness bit that Rust returns with each node address is not
+recorded, because the Lean port keeps no per-component `residual` or `tainted` sets.
 
 The test graphs: `empty`; `single_node`; `golden_fixture` (parent, child, `reference` edge);
 `dup_children_1_2` and `dup_children_2_1` (a parent with two children under the same label and
@@ -265,7 +272,7 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Schema.lean` | `crates/riff-catalog-schema/src/{dimension,value,text,key,graph}.rs` |
 | `Riffcat/Policy.lean` | `policy.rs`; `SCHEMA_VERSION` from `lib.rs` |
 | `Riffcat/Encode.lean` | `encode.rs`; `HashPolicy::policy_id` from `policy.rs` |
-| `Riffcat/Hash.lean` | `hash/mod.rs` (`digest_graph`, `facet_is_exact`, `joint_pass`, `joint_passes`) |
+| `Riffcat/Hash.lean` | `hash/mod.rs` (`digest_graph`, `facet_is_exact`, `joint_graph`, `joint_pass`, `joint_passes`, `node_addresses`) |
 | `Riffcat/Hash/Types.lean` | `DimensionDigests` in `hash/mod.rs` |
 | `Riffcat/Hash/View.lean` | `hash/view.rs` |
 | `Riffcat/Hash/Local.lean` | `hash/local.rs` (step 1) |

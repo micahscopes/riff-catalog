@@ -13,7 +13,10 @@ offset  entity:calc.node offset root/rhs  own facts        constants
 
 Units with the same name are paired. Within a pair, nodes with the same key are paired first and the remaining nodes
 by content (`riff-catalog-align`), so a node that was renamed, or that moved or was inserted before, is still paired
-with its counterpart. The stored graphs are hashed again under bound keys, and the result is checked against the
+with its counterpart. Content is compared through each node's digest over the compared dimensions taken together in one
+graph, so two nodes that agree in each dimension but pair the facts differently are not taken for one another. The
+library function `node_addresses` returns these digests for a facet of several dimensions (see
+`docs/equal-addresses.md`). The stored graphs are hashed again under bound keys, and the result is checked against the
 stored whole-graph digests. A node is listed as:
 
 - `own facts`: its own facts differ in a compared dimension;

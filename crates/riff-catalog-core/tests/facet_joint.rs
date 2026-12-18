@@ -5,12 +5,12 @@
 //! the joint pass. The same pair of graphs is in the Lean corpus
 //! (`joint_pairs_a`, `joint_pairs_b`, see `lean_vectors.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use riff_catalog_core::{
     AddressValue, CatalogError, Digest, DigestRequest, Dimension, EntityKey, Facet, FacetAddress,
     Graph, GraphHashes, GraphKey, HashPolicy, Keys, NodeKey, digest_graph, facet_address,
-    pair_bit,
+    node_addresses, pair_bit,
 };
 
 fn entity(local: &str) -> NodeKey {
@@ -126,4 +126,93 @@ fn equal_graphs_have_equal_joint_addresses_and_shapes() {
     assert_eq!(a.shape, b.shape);
     // The bare shape ignores every fact.
     assert_eq!(a.shape, hashes(&two_children("u16", "u8"), Keys::Free).shape);
+}
+
+/// Two parents in one graph, each with two children under one label and ordinal.
+/// The children of `p1` have (name, type) = (a, X) and (b, Y); those of `p2` have
+/// (a, Y) and (b, X). The names under each parent are {a, b} and the types are
+/// {X, Y}, so each dimension alone cannot tell the parents apart.
+fn crossed_parents() -> Graph {
+    let key = GraphKey::new(EntityKey::new("test.unit", "g", "unit:1").unwrap(), "unit").unwrap();
+    let mut graph = Graph::new(key);
+    for (parent, pairs) in [("p1", [("a", "X"), ("b", "Y")]), ("p2", [("a", "Y"), ("b", "X")])] {
+        let p = entity(parent);
+        graph.add_node(p.clone(), "call").unwrap();
+        for (name, ty) in pairs {
+            let child = entity(&format!("{parent}.{name}"));
+            graph.add_node(child.clone(), "op").unwrap();
+            graph.add_field(&child, Dimension::Names, "n", name).unwrap();
+            graph.add_field(&child, Dimension::Types, "t", ty).unwrap();
+            graph.add_child(&p, "arg", 0, &child).unwrap();
+        }
+    }
+    graph
+}
+
+#[test]
+fn node_addresses_separate_mixed_pairs() {
+    let graph = crossed_parents();
+    let all = hashes(&graph, Keys::Free);
+    let (p1, p2) = (entity("p1"), entity("p2"));
+
+    // Each dimension separately: the two parents have equal digests.
+    for dimension in [Dimension::Names, Dimension::Types] {
+        let tree = |key: &NodeKey| *all.nodes[key].tree.get(dimension).unwrap();
+        assert_eq!(tree(&p1), tree(&p2), "{dimension:?}");
+    }
+    // The pair is flagged for the graph, and the parents do not differ at structure either.
+    assert_ne!(all.mixed_pairs & pair_bit(Dimension::Names, Dimension::Types), 0);
+    assert_eq!(
+        all.nodes[&p1].tree.get(Dimension::Structure),
+        all.nodes[&p2].tree.get(Dimension::Structure)
+    );
+
+    // At the facet {names, types} the parents have different addresses.
+    let policy = policy(Keys::Free);
+    let facet = names_types(Keys::Free);
+    let addresses = node_addresses(&policy, &graph, &facet).unwrap();
+    assert_eq!(addresses.len(), graph.nodes.len());
+    assert_ne!(addresses[&p1].digest, addresses[&p2].digest);
+    // Reached through components of one node each, so both are exact.
+    assert!(addresses[&p1].exact && addresses[&p2].exact);
+
+    // The four children carry four different (name, type) pairs, so no two of
+    // them share an address.
+    let children: BTreeSet<Digest> =
+        ["p1.a", "p1.b", "p2.a", "p2.b"].iter().map(|name| addresses[&entity(name)].digest).collect();
+    assert_eq!(children.len(), 4);
+}
+
+#[test]
+fn node_addresses_of_one_dimension_are_the_per_dimension_node_digests() {
+    for graph in [two_children("u8", "u16"), crossed_parents()] {
+        for keys in [Keys::Free, Keys::Bound] {
+            let all = hashes(&graph, keys);
+            let policy = policy(keys);
+            for dimension in Dimension::ALL {
+                let facet = Facet::new(policy.policy_id(), [dimension]).unwrap();
+                let addresses = node_addresses(&policy, &graph, &facet).unwrap();
+                assert!(addresses.keys().eq(all.nodes.keys()));
+                for (key, address) in &addresses {
+                    assert_eq!(Some(&address.digest), all.nodes[key].tree.get(dimension), "{key:?} {dimension:?}");
+                    assert_eq!(address.exact, all.is_exact(key, dimension), "{key:?} {dimension:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn node_addresses_refuse_a_facet_of_another_policy_and_an_empty_facet() {
+    let graph = two_children("u8", "u16");
+    let other = Facet::new(policy(Keys::Bound).policy_id(), [Dimension::Names]).unwrap();
+    assert!(matches!(
+        node_addresses(&policy(Keys::Free), &graph, &other),
+        Err(CatalogError::IndexPolicyMismatch { .. })
+    ));
+    let empty = Facet { policy_id: policy(Keys::Free).policy_id(), dimensions: Default::default() };
+    assert!(matches!(
+        node_addresses(&policy(Keys::Free), &graph, &empty),
+        Err(CatalogError::EmptyDimensions)
+    ));
 }

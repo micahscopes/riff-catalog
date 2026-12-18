@@ -14,7 +14,8 @@ Per-dimension digest orchestration, mirroring
     graph-level digests, shape digest, mixed-pairs mask, and the unhashed
     discreteness of the bare shape and of each dimension).
 
-The joint pass (`jointPass`, `jointDigest`, `jointPasses`, `jointDigests`), the mask
+The joint pass (`jointGraph`, `jointPass`, `jointDigest`, `jointPasses`, `jointDigests`),
+the per-node form of it (`nodeAddresses`), the mask
 helpers (`pairBit`, `maskNeedsJoint`, `dimensionsKey`) and the exactness decision
 (`facetIsExact`) live here too, as in the Rust `hash/mod.rs`; the facet-level entry
 points that need `Facet` are in `Riffcat/Reference.lean`.
@@ -214,14 +215,12 @@ structure JointDigest where
   discrete : Bool
 deriving Inhabited
 
-/-- The joint pass: hash the graph with all of `dimensions`' facts as one
-dimension, and report whether the colouring of that graph is discrete. Every kept
-fact moves into the Structure bin under a name prefixed by its dimension
-(`<dimension>/<name>`); kinds are kept only when Structure is among the
-dimensions, else `_`. The skeleton (keys, children, edges) is unchanged.
-Mirrors `joint_pass`. -/
-def jointPass (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
-    : Except String JointDigest := do
+/-- The graph the joint pass hashes: every fact of `dimensions` moved into the
+Structure bin under a name prefixed by its dimension (`<dimension>/<name>`), so
+that one digest covers them all. Kinds are kept only when Structure is among the
+dimensions, else `_`. The skeleton (keys, children, edges) is unchanged. Mirrors
+`joint_graph`. -/
+def jointGraph (g : Graph) (dimensions : List Dimension) : Graph :=
   let hasStructure := dimensions.contains Dimension.structure_
   let nodes : List Node := g.nodes.map (fun node =>
     let kind : Name := if hasStructure then node.kind else ⟨"_"⟩
@@ -231,8 +230,13 @@ def jointPass (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
           name := ⟨strCat [f.dimension.asStr, "/", f.name.asStr]⟩
           value := f.value })
     { key := node.key, kind := kind, fields := fields })
-  let joint : Graph :=
-    { graphKey := g.graphKey, nodes := nodes, children := g.children, edges := g.edges }
+  { graphKey := g.graphKey, nodes := nodes, children := g.children, edges := g.edges }
+
+/-- The joint pass: hash `jointGraph` in the Structure dimension, and report
+whether the colouring of that graph is discrete. Mirrors `joint_pass`. -/
+def jointPass (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Except String JointDigest := do
+  let joint := jointGraph g dimensions
   let hashes ← digestGraph policy g.graphKey joint [Dimension.structure_]
   match hashes.graph.get Dimension.structure_ with
   | some d =>
@@ -273,6 +277,32 @@ def jointPasses (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
 def jointDigests (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
     : Except String (List (String × Digest)) := do
   return (← jointPasses policy g hashes).map (fun (key, pass) => (key, pass.digest))
+
+/-- The address of every node of `g` at the facet whose dimensions (canonical
+order) are `dimensions`: the digest of the fragment the node starts (the node,
+what it reaches along child links and Dependency edges, and only the facet's
+facts), in node order. Mirrors `node_addresses`, without its policy check on a
+`Facet` and without the exactness bit, which needs the per-component `residual`
+and `tainted` sets that this port does not keep.
+
+For several dimensions the address is the `tree` digest, in Structure, of the
+nodes of `jointGraph g dimensions`, so it pairs the facts of different
+dimensions the way the graph does. For one dimension it is the node's `tree`
+digest at that dimension in `g`. An empty set of dimensions is an error. -/
+def nodeAddresses (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Except String (List (NodeKey × Digest)) := do
+  let (graph, dimension) : Graph × Dimension ← match dimensions with
+    | [] => .error "a facet must include at least one dimension"
+    | d :: rest =>
+      match rest with
+      | [] => pure (g, d)
+      | _ :: _ => pure (jointGraph g dimensions, Dimension.structure_)
+  let hashes ← digestGraph policy g.graphKey graph [dimension]
+  let out ← hashes.nodes.foldlM (fun (out : Array (NodeKey × Digest)) (key, nh) =>
+    match nh.tree.get dimension with
+    | some d => pure (out.push (key, d))
+    | none => .error "dimension requested") #[]
+  return out.toList
 
 end Hash
 end Riffcat

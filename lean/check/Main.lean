@@ -10,7 +10,9 @@ address (combined or joint, as recorded; Lean's own needs-joint decision must
 agree with the recorded one). The exactness bits are compared too: whether the
 bare shape and each dimension have a discrete colouring, whether each stored
 joint pass does, and whether each facet address is exact (through the facet
-function, the one-call function and the hashes-only `facetExact`). Also verifies the pure-Lean BLAKE3 against:
+function, the one-call function and the hashes-only `facetExact`). The address of
+every node at the `full` facet and at the `names_types` facet (`nodeAddresses`) is
+compared too. Also verifies the pure-Lean BLAKE3 against:
   - the official known-answer vectors baked into the spec, and
   - the `blake3_kats` section of vectors.json (the SAME `blake3` crate riffcat
     ships), so the two BLAKE3s are pinned to each other.
@@ -688,6 +690,28 @@ partial def main : IO UInt32 := do
                  | .ok a =>
                    if a.address.addressDigest.toHex == expectedAddr && a.exact == wantExact then none
                    else some s!"expected {expectedAddr} {wantExact}, got {a.address.addressDigest.toHex} {a.exact}")
+          -- the address of every node at a facet: the digest of the fragment the
+          -- node starts, with only the facet's facts (the joint pass, per node)
+          for ae in (res.field "node_addresses").asArr! do
+            let fname := (ae.field "facet").asStr!
+            let facet := facetOfName fname p.policyId
+            let expectedAddrs := (ae.field "nodes").asArr!
+            match Hash.nodeAddresses p g facet.dimensions with
+            | .error e => do
+              IO.println s!"vector {name}/{label} node addresses {fname}: ERROR {e}"
+              c := { c with fail := c.fail + 1 }
+            | .ok got =>
+              c ← check c s!"vector {name}/{label} node addresses {fname} count"
+                (if got.length == expectedAddrs.size then none
+                 else some s!"expected {expectedAddrs.size} nodes, got {got.length}")
+              for ne in expectedAddrs do
+                let key := (ne.field "key").asStr!
+                let want := (ne.field "digest").asStr!
+                c ← check c s!"vector {name}/{label} node addresses {fname} {key.replace unitSep.toString " "}"
+                  (match got.find? (fun (k, _) => k.canonicalKey == key) with
+                   | none => some "missing"
+                   | some (_, d) =>
+                     if d.toHex == want then none else some s!"expected {want} got {d.toHex}")
           -- per-node digests: own facts, everything the node reaches, and the
           -- digests of its component
           let expectedNodes := (res.field "nodes").asArr!

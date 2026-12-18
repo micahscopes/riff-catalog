@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use riff_catalog_core::{
-    CatalogError, Digest, DigestRequest, Dimension, EdgeRole, Graph, HashPolicy, Keys, Node,
-    NodeKey, joint_graph, node_digests,
+    CatalogError, Digest, Dimension, EdgeRole, Graph, HashPolicy, Keys, Node,
+    NodeKey, joint_node_digests,
 };
 use serde::Serialize;
 
@@ -255,11 +255,8 @@ pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, Ca
             dimension: Dimension::Structure.as_str(),
         });
     }
-    let joint = joint_graph(&graph, &options.matching)?;
     let policy = HashPolicy::new(options.level.as_str(), Keys::Free)?;
-    let request = DigestRequest::new(graph.graph_key.clone(), policy, [Dimension::Structure])?;
-    let hashes = node_digests(&request, &joint)?;
-    drop(joint);
+    let hashes = joint_node_digests(&policy, &graph, &options.matching)?;
 
     // Provisional ids in key order, which is the order the hashes list nodes in.
     // They only index the arrays below until the walk assigns the real ids.
