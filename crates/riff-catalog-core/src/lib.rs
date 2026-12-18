@@ -75,3 +75,11 @@ pub use value::Value;
 /// recipe and the keys mode only: the cycle policy and the algorithm name are
 /// gone from the header and the policy id.
 pub const SCHEMA_VERSION: u32 = 3;
+
+/// The blake3-256 of `bytes`, with no header: the digest a content subject
+/// names under `blake3`, and the one a blob directory is addressed by. It is
+/// deliberately not framed like a graph or meta digest, so that anyone with the
+/// bytes can recompute it with any blake3 implementation.
+pub fn blake3_content_digest(bytes: &[u8]) -> Digest {
+    Digest::from_bytes(*blake3::hash(bytes).as_bytes())
+}

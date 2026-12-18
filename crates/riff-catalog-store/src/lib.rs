@@ -6,6 +6,7 @@
 //! `riff-catalog-tool`.
 
 pub mod admission;
+mod blobs;
 pub mod claims_cmd;
 pub mod corpus;
 pub mod declarations;
@@ -13,6 +14,7 @@ pub mod derive;
 pub mod facet;
 pub mod node_diff;
 pub mod queries;
+mod subject_index;
 pub mod table;
 pub mod view_cmd;
 

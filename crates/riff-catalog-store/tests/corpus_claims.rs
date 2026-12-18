@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use riff_catalog_claims::{
-    Attestation, Basis, Check, CheckTarget, Claim, Domain, Link, Predicate,
-    Scope, Subject, Verdict, Witness,
+    Attestation, Basis, Check, CheckTarget, Claim, ContentAlgorithm, Domain, Link, Predicate,
+    PredicateMatch, Scope, Subject, Verdict, Witness,
 };
 use riff_catalog_core::{
     Digest, Dimension, EntityKey, Facet, FacetAddress, Graph, GraphKey, Name, NodeKey, RecipeDecl,
@@ -346,4 +346,285 @@ fn records_do_not_change_digest_rows() {
     let (after, root_after, _) = snapshot(&corpus);
     assert_eq!(before, after);
     assert_eq!(root_before, root_after);
+}
+
+fn digest(byte: u8) -> Digest {
+    Digest::from_bytes([byte; 32])
+}
+
+fn fragment(byte: u8) -> Subject {
+    Subject::reached(Facet::structure_only(digest(0)), digest(byte))
+}
+
+fn content(byte: u8) -> Subject {
+    Subject::content(ContentAlgorithm::Blake3, "residue/1", digest(byte)).unwrap()
+}
+
+fn link_of(relation: &str, definition: u8, left: Subject, right: Subject) -> Link {
+    Link::new(
+        Predicate::new(relation, digest(definition)).unwrap(),
+        left,
+        right,
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Test,
+        Witness::new("note", []).unwrap(),
+    )
+}
+
+fn ids(links: &[Link]) -> Vec<Digest> {
+    links.iter().map(Link::link_id).collect()
+}
+
+fn files_in(directory: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn blob_round_trip() {
+    let scratch = Scratch::new("blob-round-trip");
+    let corpus = Corpus::open(&scratch.0.join("corpus")).unwrap();
+
+    // The digests are the plain hashes of the bytes, so that anyone can
+    // recompute them: known answers for the empty input and for "abc".
+    let empty = corpus.put_blob(ContentAlgorithm::Blake3, b"").unwrap();
+    assert_eq!(
+        empty.to_hex(),
+        "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+    );
+    let abc = corpus.put_blob(ContentAlgorithm::Sha256, b"abc").unwrap();
+    assert_eq!(
+        abc.to_hex(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+
+    let bytes = b"residue bytes".to_vec();
+    let digest = corpus.put_blob(ContentAlgorithm::Blake3, &bytes).unwrap();
+    assert_eq!(
+        corpus.get_blob(ContentAlgorithm::Blake3, &digest).unwrap(),
+        Some(bytes.clone())
+    );
+    assert_eq!(corpus.get_blob(ContentAlgorithm::Blake3, &empty).unwrap(), Some(Vec::new()));
+    assert_eq!(
+        corpus.get_blob(ContentAlgorithm::Sha256, &abc).unwrap(),
+        Some(b"abc".to_vec())
+    );
+
+    // A digest is looked up under the algorithm it was made with only, and a
+    // blob nobody stored is absent, not an error.
+    assert_eq!(corpus.get_blob(ContentAlgorithm::Sha256, &digest).unwrap(), None);
+    assert_eq!(corpus.get_blob(ContentAlgorithm::Blake3, &self::digest(9)).unwrap(), None);
+
+    // Blobs are not claims records: the corpus still reads as empty.
+    assert!(corpus.load_non_graph_records().unwrap().is_empty());
+}
+
+#[test]
+fn the_same_bytes_twice_are_one_file() {
+    let scratch = Scratch::new("blob-twice");
+    let directory = scratch.0.join("corpus");
+    let corpus = Corpus::open(&directory).unwrap();
+    let first = corpus.put_blob(ContentAlgorithm::Blake3, b"same").unwrap();
+    let second = corpus.put_blob(ContentAlgorithm::Blake3, b"same").unwrap();
+    assert_eq!(first, second);
+    // One file, named by the digest; no temporary file is left behind.
+    assert_eq!(files_in(&directory.join("blobs").join("blake3")), vec![first.to_hex()]);
+
+    // A second corpus value over the same directory (another process, in
+    // effect) stores the same bytes without disturbing the file.
+    let other = Corpus::open(&directory).unwrap();
+    assert_eq!(other.put_blob(ContentAlgorithm::Blake3, b"same").unwrap(), first);
+    assert_eq!(files_in(&directory.join("blobs").join("blake3")), vec![first.to_hex()]);
+}
+
+#[test]
+fn a_damaged_or_misnamed_blob_is_an_error() {
+    let scratch = Scratch::new("blob-damaged");
+    let directory = scratch.0.join("corpus");
+    let corpus = Corpus::open(&directory).unwrap();
+    let digest = corpus.put_blob(ContentAlgorithm::Blake3, b"good bytes").unwrap();
+    let path = directory.join("blobs").join("blake3").join(digest.to_hex());
+
+    // Damaged in place.
+    std::fs::write(&path, b"good bytez").unwrap();
+    let error = corpus.get_blob(ContentAlgorithm::Blake3, &digest).unwrap_err().to_string();
+    assert!(error.contains("damaged"), "{error}");
+    assert!(error.contains(&digest.to_hex()), "{error}");
+
+    // Storing the same bytes again repairs it.
+    assert_eq!(corpus.put_blob(ContentAlgorithm::Blake3, b"good bytes").unwrap(), digest);
+    assert_eq!(
+        corpus.get_blob(ContentAlgorithm::Blake3, &digest).unwrap(),
+        Some(b"good bytes".to_vec())
+    );
+
+    // Another blob's bytes under this blob's name.
+    let other = corpus.put_blob(ContentAlgorithm::Blake3, b"other bytes").unwrap();
+    std::fs::copy(
+        directory.join("blobs").join("blake3").join(other.to_hex()),
+        &path,
+    )
+    .unwrap();
+    assert!(corpus.get_blob(ContentAlgorithm::Blake3, &digest).is_err());
+
+    // A name that is not a readable file is an error too, not an absence.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(corpus.get_blob(ContentAlgorithm::Blake3, &digest).is_err());
+}
+
+#[test]
+fn links_are_found_by_relation_name_and_by_definition() {
+    let scratch = Scratch::new("link-match");
+    let corpus = Corpus::open(&scratch.0.join("corpus")).unwrap();
+    let (a, b, c) = (fragment(1), fragment(2), fragment(3));
+    let refines_one = link_of("toy/refines", 1, a.clone(), b.clone());
+    let refines_two = link_of("toy/refines", 2, a.clone(), c.clone());
+    let lowers = link_of("toy/lowers", 1, a.clone(), b.clone());
+    let elsewhere = link_of("toy/refines", 1, b.clone(), c.clone());
+    corpus
+        .append_links(&[refines_one.clone(), refines_two.clone(), lowers.clone(), elsewhere.clone()])
+        .unwrap();
+
+    let from_a = |wanted: PredicateMatch| corpus.links_from(&a.subject_id(), &wanted).unwrap();
+    let mut by_name = vec![refines_one.link_id(), refines_two.link_id()];
+    by_name.sort();
+    assert_eq!(ids(&from_a(PredicateMatch::named("toy/refines"))), by_name);
+    assert_eq!(
+        ids(&from_a(PredicateMatch::named("toy/refines").defined_as(digest(2)))),
+        vec![refines_two.link_id()]
+    );
+    assert_eq!(
+        ids(&from_a(PredicateMatch::named("toy/refines").defined_as(digest(7)))),
+        Vec::<Digest>::new()
+    );
+    assert_eq!(ids(&from_a(PredicateMatch::named("toy/lowers"))), vec![lowers.link_id()]);
+    assert!(from_a(PredicateMatch::named("nothing")).is_empty());
+
+    // Incoming: b is the right end of two links under two relations; a is the
+    // right end of none.
+    assert_eq!(
+        ids(&corpus.links_to(&b.subject_id(), &PredicateMatch::named("toy/refines")).unwrap()),
+        vec![refines_one.link_id()]
+    );
+    let to_b = corpus.links_to(&b.subject_id(), &PredicateMatch::named("toy/lowers")).unwrap();
+    assert_eq!(ids(&to_b), vec![lowers.link_id()]);
+    assert!(corpus
+        .links_to(&a.subject_id(), &PredicateMatch::named("toy/refines"))
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_fragment_to_blob_link_is_found_from_both_ends() {
+    let scratch = Scratch::new("link-blob");
+    let corpus = Corpus::open(&scratch.0.join("corpus")).unwrap();
+    let bytes = b"derived residue";
+    let blob = corpus.put_blob(ContentAlgorithm::Blake3, bytes).unwrap();
+    let right = Subject::content(ContentAlgorithm::Blake3, "residue/1", blob).unwrap();
+    let left = fragment(4);
+    let link = link_of("toy/residue-of", 5, left.clone(), right.clone());
+    corpus.append_links(std::slice::from_ref(&link)).unwrap();
+
+    let relation = PredicateMatch::named("toy/residue-of");
+    assert_eq!(
+        corpus.links_from(&left.subject_id(), &relation).unwrap(),
+        vec![link.clone()]
+    );
+    let found = corpus.links_to(&right.subject_id(), &relation).unwrap();
+    assert_eq!(found, vec![link]);
+
+    // The right end names the bytes, and the bytes are in the blob directory.
+    let Subject::Content { algorithm, digest, .. } = &found[0].right else {
+        panic!("the right end is a content subject");
+    };
+    assert_eq!(
+        corpus.get_blob(*algorithm, digest).unwrap().as_deref(),
+        Some(&bytes[..])
+    );
+
+    // Each end is not found from the other side.
+    assert!(corpus.links_to(&left.subject_id(), &relation).unwrap().is_empty());
+    assert!(corpus.links_from(&right.subject_id(), &relation).unwrap().is_empty());
+}
+
+#[test]
+fn the_index_sees_every_append_and_each_append_keeps_the_earlier_ones() {
+    let scratch = Scratch::new("index-refresh");
+    let directory = scratch.0.join("corpus");
+    let corpus = Corpus::open(&directory).unwrap();
+    let (a, b, c) = (fragment(1), fragment(2), content(3));
+    let relation = PredicateMatch::named("toy/refines");
+
+    // Build the index while the corpus is empty, so that a stale one would show.
+    assert!(corpus.links_from(&a.subject_id(), &relation).unwrap().is_empty());
+    assert!(corpus.attestations_about(&a.subject_id()).unwrap().is_empty());
+
+    let first = link_of("toy/refines", 1, a.clone(), b.clone());
+    let attestation = |subject: &Subject, property: &str| {
+        Attestation::new(
+            subject.clone(),
+            Predicate::new(property, digest(8)).unwrap(),
+            Scope::unconditional(),
+            Verdict::Holds,
+            Basis::Test,
+            Witness::new("note", []).unwrap(),
+        )
+    };
+    let first_attestation = attestation(&a, "toy/total");
+    corpus.append_links(std::slice::from_ref(&first)).unwrap();
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation {
+                attestation: first_attestation.clone(),
+                subject_display: "a".into(),
+            }],
+        )
+        .unwrap();
+    assert_eq!(ids(&corpus.links_from(&a.subject_id(), &relation).unwrap()), vec![first.link_id()]);
+    assert_eq!(
+        corpus.attestations_about(&a.subject_id()).unwrap(),
+        vec![first_attestation.clone()]
+    );
+
+    // A second append of each kind: both sets are kept, and the index (already
+    // built once above) sees the new records.
+    let second = link_of("toy/refines", 1, a.clone(), c.clone());
+    let second_attestation = attestation(&a, "toy/pure");
+    corpus.append_links(std::slice::from_ref(&second)).unwrap();
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation {
+                attestation: second_attestation.clone(),
+                subject_display: "a".into(),
+            }],
+        )
+        .unwrap();
+    let mut both = vec![first.link_id(), second.link_id()];
+    both.sort();
+    assert_eq!(ids(&corpus.links_from(&a.subject_id(), &relation).unwrap()), both);
+    assert_eq!(ids(&corpus.links_to(&c.subject_id(), &relation).unwrap()), vec![second.link_id()]);
+    let mut attestations = vec![first_attestation, second_attestation];
+    attestations.sort_by_key(Attestation::attestation_id);
+    assert_eq!(corpus.attestations_about(&a.subject_id()).unwrap(), attestations);
+
+    // On disk: one file per kind, one line per record.
+    assert_eq!(corpus.links().unwrap().len(), 2);
+    assert_eq!(corpus.attestations().unwrap().len(), 2);
+    let text = std::fs::read_to_string(directory.join("links.jsonl")).unwrap();
+    assert_eq!(text.lines().count(), 2);
+
+    // A link appended twice is one link in the index, and the same corpus
+    // directory opened afresh reads the same index.
+    corpus.append_links(std::slice::from_ref(&second)).unwrap();
+    assert_eq!(corpus.links_from(&a.subject_id(), &relation).unwrap().len(), 2);
+    let reopened = Corpus::open(&directory).unwrap();
+    assert_eq!(ids(&reopened.links_from(&a.subject_id(), &relation).unwrap()), both);
 }

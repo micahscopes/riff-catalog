@@ -5,16 +5,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result};
-use riff_catalog_claims::{Attestation, CLAIMS_SCHEMA_VERSION, Check, Claim, Link};
+use riff_catalog_claims::{
+    Attestation, CLAIMS_SCHEMA_VERSION, Check, Claim, ContentAlgorithm, Link, PredicateMatch,
+    Subject,
+};
 use riff_catalog_core::{
     Digest, Dimension, Graph, GraphHashes, GraphKey, JointDigest, PolicyId, RecipeDecl, Status,
     facet_is_exact,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::blobs;
 use crate::declarations::Declarations;
+use crate::subject_index::SubjectIndex;
 
 /// Cheaply decide whether a raw JSONL line is a `Graph` record without parsing
 /// it. `Record` is internally tagged (`#[serde(tag = "record")]`) and written
@@ -271,6 +277,23 @@ pub struct GraphRow {
 pub struct Corpus {
     pub dir: PathBuf,
     declarations: Declarations,
+    /// The subject index, built on first use and dropped by every write made
+    /// through this corpus. Behind a mutex because `append` takes `&self`.
+    index: Mutex<Option<Arc<SubjectIndex>>>,
+}
+
+/// A short, human-readable name for a subject, for the display fields of a
+/// stored link.
+pub fn subject_label(subject: &Subject) -> String {
+    match subject {
+        Subject::Address(_) => format!("address {}", subject.subject_id().display_short()),
+        Subject::Content { algorithm, media, digest } => {
+            format!("{} {media} {}", algorithm.as_str(), digest.display_short())
+        }
+        Subject::Fragment { kind, digest, .. } => {
+            format!("fragment {} {}", kind.as_str(), digest.display_short())
+        }
+    }
 }
 
 /// The file a recipe's declaration is stored in.
@@ -293,7 +316,11 @@ impl Corpus {
     pub fn open(dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir)
             .with_context(|| format!("creating corpus dir {}", dir.display()))?;
-        let mut corpus = Self { dir: dir.to_path_buf(), declarations: Declarations::default() };
+        let mut corpus = Self {
+            dir: dir.to_path_buf(),
+            declarations: Declarations::default(),
+            index: Mutex::new(None),
+        };
         for record in corpus.read_records(ClaimsLines::Skip)? {
             if let Record::Declaration { declaration } = record {
                 corpus.declarations.declare(declaration)?;
@@ -329,7 +356,82 @@ impl Corpus {
         self.write(file_stem, records, false)
     }
 
+    /// Append links to the `links` file, the one the claims commands and the
+    /// tests read them from. The display fields are generated from the
+    /// subjects; a caller that has better names writes `Record::Link` through
+    /// [`Corpus::append`].
+    pub fn append_links(&self, links: &[Link]) -> Result<()> {
+        if links.is_empty() {
+            return Ok(());
+        }
+        let records: Vec<Record> = links
+            .iter()
+            .map(|link| Record::Link {
+                link: link.clone(),
+                left_display: subject_label(&link.left),
+                right_display: subject_label(&link.right),
+            })
+            .collect();
+        self.append("links", &records)
+    }
+
+    /// Store `bytes` under `blobs/<algorithm>/<hex>` and return their digest.
+    /// Bytes already stored are not rewritten.
+    pub fn put_blob(&self, algorithm: ContentAlgorithm, bytes: &[u8]) -> Result<Digest> {
+        blobs::put_blob(&self.dir, algorithm, bytes)
+    }
+
+    /// The bytes stored under `digest`, `None` when there is no such blob, and
+    /// an error when the file is unreadable or its bytes do not hash to its
+    /// name.
+    pub fn get_blob(&self, algorithm: ContentAlgorithm, digest: &Digest) -> Result<Option<Vec<u8>>> {
+        blobs::get_blob(&self.dir, algorithm, digest)
+    }
+
+    /// The subject index: built from the records on first use, kept until this
+    /// corpus writes again. A record written by another process, or by hand,
+    /// after the index was built is not seen until a new `Corpus` is opened.
+    fn subject_index(&self) -> Result<Arc<SubjectIndex>> {
+        // The lock is held while building, so a write that follows (and then
+        // drops the index) cannot be undone by a build that read older files.
+        let mut slot = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(index) = slot.as_ref() {
+            return Ok(Arc::clone(index));
+        }
+        let index = Arc::new(SubjectIndex::build(self.load_non_graph_records()?));
+        *slot = Some(Arc::clone(&index));
+        Ok(index)
+    }
+
+    fn drop_subject_index(&self) {
+        *self.index.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// The links whose left subject has this subject id and whose relation
+    /// `wanted` matches, in link id order.
+    pub fn links_from(&self, subject_id: &Digest, wanted: &PredicateMatch) -> Result<Vec<Link>> {
+        Ok(self.subject_index()?.links_from(subject_id, wanted))
+    }
+
+    /// The links whose right subject has this subject id and whose relation
+    /// `wanted` matches, in link id order.
+    pub fn links_to(&self, subject_id: &Digest, wanted: &PredicateMatch) -> Result<Vec<Link>> {
+        Ok(self.subject_index()?.links_to(subject_id, wanted))
+    }
+
+    /// The attestations about this subject id, in attestation id order.
+    pub fn attestations_about(&self, subject_id: &Digest) -> Result<Vec<Attestation>> {
+        Ok(self.subject_index()?.attestations_about(subject_id))
+    }
+
     fn write(&self, file_stem: &str, records: &[Record], append: bool) -> Result<()> {
+        // Whatever the outcome, the files may have changed.
+        let written = self.write_records(file_stem, records, append);
+        self.drop_subject_index();
+        written
+    }
+
+    fn write_records(&self, file_stem: &str, records: &[Record], append: bool) -> Result<()> {
         // Store the declaration of every recipe these records hold units of,
         // before the units themselves.
         let recipes: std::collections::BTreeSet<&str> = records
