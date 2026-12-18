@@ -7,7 +7,10 @@
 //!    the whole-graph digests) and derives the structure the matcher reads: a
 //!    structural order, parents, children by label, spanning sizes and
 //!    components. The [`Prepared`] graph owns what it reads and remembers the
-//!    options it was prepared with, so it can be kept between versions.
+//!    options it was prepared with, so it can be kept between versions. The
+//!    hashing is a stage of its own, [`hash`], whose [`Hashed`] result is
+//!    serializable and depends on the graph and the options alone, so a caller
+//!    can keep it and hand it to [`prepare_hashed`] instead of hashing again.
 //! 2. [`align`] pairs the nodes of two prepared graphs, which must have been
 //!    prepared with equal options. It hashes nothing. By default no node key
 //!    is read: keys are positions in some recipes, so a single insertion would
@@ -17,6 +20,10 @@
 //! 3. [`classify`] reads the pairing and the stored fields and reports, for a
 //!    chosen set of compared dimensions, what differs. Several choices reuse one
 //!    pairing.
+//!
+//! Nodes are numbered inside a [`Prepared`] graph and the [`Alignment`] between
+//! two of them is by those numbers. Neither the numbers nor the alignment leave
+//! the library as a result: [`Differences`] names every node by its key.
 //!
 //! No stage recurses; graph depth is limited by memory only. A node key never
 //! decides a tie, except between nodes whose digests are equal, which content
@@ -30,14 +37,15 @@ mod prepare;
 use std::collections::BTreeSet;
 use std::fmt;
 
-use riff_catalog_core::{Dimension, EdgeRole};
+use riff_catalog_core::{Dimension, EdgeRole, NodeKey};
 use serde::{Deserialize, Serialize};
 
 pub use align::align;
 pub use classify::classify;
-pub use prepare::{Link, Prepared, prepare};
+pub use prepare::{Hashed, Link, Prepared, hash, prepare, prepare_hashed};
 
-/// A node of one [`Prepared`] graph: its position in the structural order.
+/// A node of one [`Prepared`] graph: its position in the structural order. It
+/// says nothing outside that graph; the results name nodes by [`NodeKey`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeId(pub u32);
 
@@ -109,7 +117,8 @@ pub enum MatchedBy {
     CycleColour,
 }
 
-/// The pairing of two prepared graphs, by node id.
+/// The pairing of two prepared graphs, by node id: what [`classify`] reads, not
+/// a result to keep. [`Differences`] says the same by key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Alignment {
     /// For each left node, its partner and why it was paired.
@@ -147,8 +156,10 @@ pub struct PairDiff {
     /// The node's children or dependency targets, taken through the pairing,
     /// differ.
     pub links: bool,
-    /// Nothing differs in the node or its links, but something differs below it.
-    pub below: bool,
+    /// The compared dimensions in which something below the node differs, when
+    /// nothing differs in the node or its links. Empty when `own` is not empty or
+    /// `links` is set.
+    pub below: BTreeSet<Dimension>,
 }
 
 /// What became of one node.
@@ -159,18 +170,58 @@ pub enum NodeChange {
     OnlyLeft,
     /// Unpaired, on the right.
     OnlyRight,
-    /// Paired with the node on the other side.
-    Matched(NodeId, MatchedBy, PairDiff),
+    /// Paired with a node on the other side.
+    Matched {
+        /// The partner's key, on the right.
+        partner: NodeKey,
+        /// Why the two were paired.
+        by: MatchedBy,
+        diff: PairDiff,
+    },
+}
+
+/// One node of either graph and what became of it. A pair is one entry, named
+/// by the left node; a node with no partner is named by its own key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDiff {
+    pub node: NodeKey,
+    pub change: NodeChange,
+    /// The size of the largest cycle group the node is in on either side, 0 when
+    /// it is in none. A cycle group's digest cannot say which member changed; the
+    /// node's own facts can.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cycle: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl NodeDiff {
+    /// Whether the node is paired with a node of the same key and nothing
+    /// differs between them.
+    pub fn is_same(&self) -> bool {
+        match &self.change {
+            NodeChange::Matched { partner, diff, .. } => {
+                *partner == self.node
+                    && diff.moved.is_none()
+                    && diff.own.is_empty()
+                    && !diff.links
+                    && diff.below.is_empty()
+            }
+            NodeChange::OnlyLeft | NodeChange::OnlyRight => false,
+        }
+    }
 }
 
 /// An edge outside the recursive fold whose count differs between the sides.
-/// Both ends are paired; the ids are the left graph's.
+/// Both ends are paired; the keys are the left graph's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EdgeDiff {
-    /// The edge's source, in the left graph's ids.
-    pub source: NodeId,
-    /// The edge's target, in the left graph's ids.
-    pub target: NodeId,
+    /// The edge's source, by its key in the left graph.
+    pub source: NodeKey,
+    /// The edge's target, by its key in the left graph.
+    pub target: NodeKey,
     pub role: EdgeRole,
     pub label: String,
     /// How many such edges the left graph has.
@@ -200,18 +251,34 @@ pub struct Summary {
     pub below: u32,
     /// Edges whose count differs, as in [`Differences::edges`].
     pub edges: u32,
+    /// How many gaps of a common subsequence were too large to solve exactly and
+    /// had no token to anchor on ([`Alignment::gave_up_gaps`]).
+    pub gave_up_gaps: u32,
 }
 
 /// What differs between two graphs under one pairing and one set of compared
-/// dimensions.
+/// dimensions, by node key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Differences {
-    /// One entry per left node, by id.
-    pub left: Vec<NodeChange>,
-    /// One entry per right node, by id.
-    pub right: Vec<NodeChange>,
+    /// One entry for each pair and each unpaired node, in key order (a node only
+    /// on the right is placed by its own key).
+    pub nodes: Vec<NodeDiff>,
+    /// Sorted by source, target, role and label.
     pub edges: Vec<EdgeDiff>,
     pub summary: Summary,
+}
+
+impl Differences {
+    /// Whether every node is paired with a node of its own key without a
+    /// difference and no edge count differs.
+    pub fn is_same(&self) -> bool {
+        self.edges.is_empty() && self.nodes.iter().all(NodeDiff::is_same)
+    }
+
+    /// The entries that are not [`NodeDiff::is_same`], in key order.
+    pub fn differing(&self) -> impl Iterator<Item = &NodeDiff> + '_ {
+        self.nodes.iter().filter(|node| !node.is_same())
+    }
 }
 
 /// Why two prepared graphs could not be aligned.

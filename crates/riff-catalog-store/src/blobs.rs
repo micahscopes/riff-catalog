@@ -70,36 +70,43 @@ fn create_temp(parent: &Path, hex: &str) -> Result<(PathBuf, std::fs::File)> {
     bail!("no free temporary name for blob {hex} in {}", parent.display())
 }
 
+/// Write `bytes` to `path` through a temporary file in the same directory, so
+/// that a reader sees the whole file or none of it. A file already at `path` is
+/// replaced. `hex` names the temporary file. The directory is created.
+pub(crate) fn write_atomic(path: &Path, hex: &str, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().expect("a stored path has a parent");
+    std::fs::create_dir_all(parent)
+        .with_context(|| format!("creating dir {}", parent.display()))?;
+    let (temp, mut file) = create_temp(parent, hex)?;
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .with_context(|| format!("writing {}", temp.display()));
+    drop(file);
+    // The rename is the commit point; until it, the file is absent.
+    let committed = written.and_then(|()| {
+        std::fs::rename(&temp, path).with_context(|| format!("storing {}", path.display()))
+    });
+    if let Err(error) = committed {
+        // Another writer may have stored the same bytes in the meantime.
+        let stored = holds_exactly(path, bytes).unwrap_or(false);
+        let _ = std::fs::remove_file(&temp);
+        if stored {
+            return Ok(());
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Store `bytes` and return their digest. A blob already stored with these
 /// bytes is left as it is; one stored under this name with other bytes (a
 /// damaged file) is replaced.
 pub fn put_blob(dir: &Path, algorithm: ContentAlgorithm, bytes: &[u8]) -> Result<Digest> {
     let digest = content_digest(algorithm, bytes);
     let path = blob_path(dir, algorithm, &digest);
-    let parent = path.parent().expect("a blob path has a parent");
-    std::fs::create_dir_all(parent)
-        .with_context(|| format!("creating blob dir {}", parent.display()))?;
-    if holds_exactly(&path, bytes)? {
-        return Ok(digest);
-    }
-    let (temp, mut file) = create_temp(parent, &digest.to_hex())?;
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .with_context(|| format!("writing {}", temp.display()));
-    drop(file);
-    // The rename is the commit point; until it, the blob is absent.
-    let committed = written.and_then(|()| {
-        std::fs::rename(&temp, &path).with_context(|| format!("storing {}", path.display()))
-    });
-    if let Err(error) = committed {
-        // Another writer may have stored the same bytes in the meantime.
-        let stored = holds_exactly(&path, bytes).unwrap_or(false);
-        let _ = std::fs::remove_file(&temp);
-        if stored {
-            return Ok(digest);
-        }
-        return Err(error);
+    if !holds_exactly(&path, bytes)? {
+        write_atomic(&path, &digest.to_hex(), bytes)?;
     }
     Ok(digest)
 }

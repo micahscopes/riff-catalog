@@ -36,7 +36,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `add` | stores unit files under a world; adding a file again replaces what it stored before |
 | `bucket` | groups units that have the same address at a facet |
 | `overlap` | lists the addresses two selections share |
-| `diff` | compares two selections dimension by dimension; with `--nodes`, lists the nodes that differ |
+| `diff` | compares two selections dimension by dimension; with `--nodes`, lists the nodes that differ, or with `--json` prints them as one object |
 | `root` | one hash for everything stored, whatever the order it was added in |
 | `recipes`, `declaration` | lists recipes; prints a declaration, or drafts one from example units |
 | `view` | applies a saved graph transform and stores the results |
@@ -46,6 +46,8 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `support` | what the attestations about one subject say about a property, which of them count and why the others do not |
 | `path` | the chains of links that fit a pattern of relations from one subject, how well each is supported, and the diamonds they close; infers no link; see [claims](claims.md#paths-and-diamonds) |
 
-Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
+Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`). `diff --nodes` also keeps
+the digests it computes in `node-digests/` there, so that a repeated comparison hashes nothing; the directory can be
+deleted at any time (see [comparing](comparing.md#the-digests-kept-in-the-corpus)).
 
 More: [comparing two units node by node](comparing.md), [claims and attestations](claims.md).

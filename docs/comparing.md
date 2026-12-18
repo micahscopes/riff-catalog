@@ -16,8 +16,8 @@ by content (`riff-catalog-align`), so a node that was renamed, or that moved or 
 with its counterpart. Content is compared through each node's digest over the compared dimensions taken together in one
 graph, so two nodes that agree in each dimension but pair the facts differently are not taken for one another. The
 library function `node_addresses` returns these digests for a facet of several dimensions (see
-`docs/equal-addresses.md`). The stored graphs are hashed again under bound keys, and the result is checked against the
-stored whole-graph digests. A node is listed as:
+`docs/equal-addresses.md`). Each stored graph is also hashed under bound keys, and the result is checked against the
+stored whole-graph digests on every run. A node is listed as:
 
 - `own facts`: its own facts differ in a compared dimension;
 - `own links`: its children or dependency targets, taken through the pairing, differ (a child added, removed,
@@ -47,10 +47,83 @@ Limits:
   counterparts can be paired and listed as changed.
 - Pairing by content is a heuristic. A very long group of repeated siblings can exceed what it solves exactly, and the
   tool says so below the table.
-- Each graph is copied and hashed twice, once under bound keys to check the stored digests and once to pair the
-  nodes. Hashing under bound keys takes about 40 to 80 microseconds per node (five dimensions, one thread, synthetic
-  graphs): about 7 seconds for a graph of 100,000 nodes, and 14 to 28 times longer than reading the stored graph. The
-  pairing was not timed through the tool. Units in the corpora tried so far have at most about 150 nodes.
+- Each graph is hashed twice the first time it is compared, once under bound keys to check the stored digests and once
+  to pair the nodes. Hashing under bound keys takes about 40 to 80 microseconds per node (five dimensions, one thread,
+  synthetic graphs): about 7 seconds for a graph of 100,000 nodes, and 14 to 28 times longer than reading the stored
+  graph. The pairing was not timed through the tool. Units in the corpora tried so far have at most about 150 nodes.
+  Repeating the comparison does not hash again (see below).
+
+## The digests kept in the corpus
+
+The two hashes of a graph are kept in the corpus directory, one file each under `node-digests/`. A file is named for
+what its content is a function of: the hash policy, the stored graph's content, the dimensions hashed and which of the
+two hashes it is. A graph that changes is a different key, so only its own hashes are made again; comparing it with a
+graph already compared reuses the other graph's. The check against the stored digests still runs every time, against
+the kept hash.
+
+The directory can be deleted at any time; the next comparison makes it again. A file that cannot be read, does not
+agree with its name, or does not match its own checksum is ignored and written over. A corpus whose directory cannot
+be written still compares, without keeping anything.
+
+## JSON output
+
+`--json` prints one JSON object. Numbers are numbers, and a node is named by its key as the corpus stores it, never
+by a position. `left` is the first selection (A in the table) and `right` the second.
+
+```sh
+riffcat-core --json diff left right --unit app --nodes
+```
+
+```json
+{
+  "compared": 1,
+  "identical": 0,
+  "units": [
+    {
+      "name": "app",
+      "level": "app/1",
+      "state": "compared",
+      "graph": ["constants"],
+      "differences": {
+        "nodes": [
+          {
+            "node": {"entity": {"kind": "app.node", "owner": "app", "local": "limit"}},
+            "change": {"matched": {
+              "partner": {"entity": {"kind": "app.node", "owner": "app", "local": "limit"}},
+              "by": "key",
+              "diff": {"moved": null, "own": ["constants"], "links": false, "below": []}
+            }}
+          }
+        ],
+        "edges": [],
+        "summary": {
+          "only_left": 0, "only_left_blocks": 0, "only_right": 0, "only_right_blocks": 0, "moved": 0,
+          "own": 1, "links": 0, "below": 1, "edges": 0, "gave_up_gaps": 0
+        }
+      }
+    }
+  ]
+}
+```
+
+The entries for the nodes `app`, `main` and `parse` are left out of this example; the real output has one entry for
+every node, because a node that did not change is a statement too.
+
+- `units` has one object per unit name and level. `state` is `only_left`, `only_right` or `compared`. Only a
+  `compared` unit has `graph`, the dimensions in which the whole-graph digests differ, and `differences`.
+- `differences.nodes` has one entry for each pair and each node with no partner, in key order. `node` is the key on the
+  left, or the key of a node that is only on the right. `change` is `"only_left"`, `"only_right"` or `matched`, which
+  gives the `partner` key on the right, why the two were paired (`by`, as in the `matched by` column, with underscores),
+  and `diff`. `cycle`, the size of the largest cycle group the node is in, is present only when it is not 0.
+- In `diff`, `moved` is `null`, `"reparented"` or `"reordered"`; `own` lists the dimensions in which the node's own
+  facts differ; `links` says whether its children or dependencies differ through the pairing; `below` lists the
+  dimensions in which something below it differs, and is empty when `own` is not or `links` is true. A node is the
+  same when it is `matched`, `partner` is its own key, and `moved` is `null`, `own` and `below` are empty and `links`
+  is false. The table lists the rest.
+- `differences.edges` has the edges outside the recursive fold whose count differs: `source` and `target` keys in the
+  left graph, `role`, `label`, and the count on each side.
+- `differences.summary` counts the pairs once. `gave_up_gaps` is the number printed below the table.
+- `compared` is the number of units on both sides, and `identical` the number of those with no difference.
 
 ## Following calls, references and data
 

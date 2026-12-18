@@ -13,6 +13,7 @@ pub mod declarations;
 pub mod derive;
 pub mod facet;
 pub mod link_cmd;
+mod node_cache;
 pub mod node_diff;
 pub mod queries;
 mod subject_index;

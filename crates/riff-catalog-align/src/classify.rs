@@ -4,11 +4,11 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use riff_catalog_core::{Dimension, EdgeRole, Node, Value};
+use riff_catalog_core::{Dimension, EdgeRole, Node, NodeKey, Value};
 
 use crate::lcs::lcs;
 use crate::prepare::{Child, NONE, Prepared, is_set};
-use crate::{Alignment, Differences, EdgeDiff, Move, NodeChange, NodeId, PairDiff, Summary};
+use crate::{Alignment, Differences, EdgeDiff, Move, NodeChange, NodeDiff, PairDiff, Summary};
 
 /// Report what differs between the paired nodes of two graphs, looking only at
 /// the `compared` dimensions. The pairing does not depend on `compared`, so one
@@ -25,11 +25,16 @@ use crate::{Alignment, Differences, EdgeDiff, Move, NodeChange, NodeId, PairDiff
 ///   siblings that kept their order ([`Move::Reordered`]). A shifted index alone
 ///   is not a move, and unordered groups never reorder.
 /// - `below`: nothing in the node or its links differs, but something in what it
-///   reaches does. A cycle is judged as a whole.
+///   reaches does; the dimensions of `compared` in which it does, each judged on
+///   its own. A cycle is judged as a whole.
 ///
 /// Edges that are neither children, dependencies nor provenance are compared as
 /// counts between paired ends; edges at an unpaired node belong to its insertion
 /// or deletion.
+///
+/// Nodes are named by key, so the result does not depend on how the graphs were
+/// numbered. Two entries with one key, a left node and an unrelated right node,
+/// are listed left first.
 pub fn classify(
     l: &Prepared,
     r: &Prepared,
@@ -55,49 +60,78 @@ pub fn classify(
         .collect();
     let moved = moves(l, r, a);
 
-    // A component is the same when each member is paired without an own or link
-    // difference and everything it reaches is the same. Edges go to lower indices.
-    let mut same = vec![false; l.components.len()];
-    for (index, members) in l.components.iter().enumerate() {
-        same[index] = members.iter().all(|&m| {
-            partner(m as usize).is_some() && own[m as usize].is_empty() && !links[m as usize]
-        }) && l.comp_out[index]
-            .iter()
-            .all(|&target| same[target as usize]);
+    // In one dimension, a component is the same when each member is paired
+    // without an own or link difference and everything it reaches is the same.
+    // Edges go to lower indices.
+    let mut below: Vec<BTreeSet<Dimension>> = vec![BTreeSet::new(); n];
+    for &dimension in compared {
+        let mut same = vec![false; l.components.len()];
+        for (index, members) in l.components.iter().enumerate() {
+            same[index] = members.iter().all(|&m| {
+                partner(m as usize).is_some()
+                    && !own[m as usize].contains(&dimension)
+                    && !links[m as usize]
+            }) && l.comp_out[index]
+                .iter()
+                .all(|&target| same[target as usize]);
+        }
+        for x in 0..n {
+            if partner(x).is_some()
+                && own[x].is_empty()
+                && !links[x]
+                && !same[l.comp_of[x] as usize]
+            {
+                below[x].insert(dimension);
+            }
+        }
     }
-    let below: Vec<bool> = (0..n)
-        .map(|x| {
-            partner(x).is_some() && own[x].is_empty() && !links[x] && !same[l.comp_of[x] as usize]
-        })
-        .collect();
 
     let diff = |x: usize| PairDiff {
         moved: moved[x],
         own: own[x].clone(),
         links: links[x],
-        below: below[x],
+        below: below[x].clone(),
     };
-    let left: Vec<NodeChange> = (0..n)
-        .map(|x| match a.left[x] {
-            Some((y, how)) => NodeChange::Matched(y, how, diff(x)),
-            None => NodeChange::OnlyLeft,
-        })
-        .collect();
-    let right: Vec<NodeChange> = (0..r.len())
-        .map(|y| match a.right[y] {
-            Some(x) => {
-                let how = a.left[x.0 as usize]
-                    .map(|(_, how)| how)
-                    .expect("pairs are recorded on both sides");
-                NodeChange::Matched(x, how, diff(x.0 as usize))
-            }
-            None => NodeChange::OnlyRight,
-        })
-        .collect();
+    let cycle = |p: &Prepared, x: u32| match p.components[p.comp_of[x as usize] as usize].len() {
+        1 => 0,
+        size => size as u32,
+    };
+    let mut nodes: Vec<NodeDiff> = Vec::with_capacity(n.max(r.len()));
+    for x in 0..n {
+        let key: NodeKey = l.keys[x].clone();
+        nodes.push(match a.left[x] {
+            Some((y, how)) => NodeDiff {
+                node: key,
+                change: NodeChange::Matched {
+                    partner: r.keys[y.0 as usize].clone(),
+                    by: how,
+                    diff: diff(x),
+                },
+                cycle: cycle(l, x as u32).max(cycle(r, y.0)),
+            },
+            None => NodeDiff {
+                node: key,
+                change: NodeChange::OnlyLeft,
+                cycle: cycle(l, x as u32),
+            },
+        });
+    }
+    for y in 0..r.len() {
+        if a.right[y].is_none() {
+            nodes.push(NodeDiff {
+                node: r.keys[y].clone(),
+                change: NodeChange::OnlyRight,
+                cycle: cycle(r, y as u32),
+            });
+        }
+    }
+    // Stable, so that a left node comes before an unrelated right node of its key.
+    nodes.sort_by(|a, b| a.node.cmp(&b.node));
 
     let edges = edge_diffs(l, r, a);
     let mut summary = Summary {
         edges: edges.len() as u32,
+        gave_up_gaps: a.gave_up_gaps,
         ..Summary::default()
     };
     for x in 0..n {
@@ -105,7 +139,7 @@ pub fn classify(
             summary.moved += moved[x].is_some() as u32;
             summary.own += !own[x].is_empty() as u32;
             summary.links += links[x] as u32;
-            summary.below += below[x] as u32;
+            summary.below += !below[x].is_empty() as u32;
         } else {
             summary.only_left += 1;
             summary.only_left_blocks +=
@@ -120,8 +154,7 @@ pub fn classify(
         }
     }
     Differences {
-        left,
-        right,
+        nodes,
         edges,
         summary,
     }
@@ -311,7 +344,7 @@ fn moves(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<Option<Move>> {
 }
 
 /// Edges outside the recursive fold, counted by (source, target, role, label)
-/// between paired ends, in the left graph's ids.
+/// between paired ends, named by the left graph's keys.
 fn edge_diffs(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<EdgeDiff> {
     // (source, target, role, label, from the right graph)
     let mut entries: Vec<(u32, u32, EdgeRole, &str, bool)> = Vec::new();
@@ -343,8 +376,8 @@ fn edge_diffs(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<EdgeDiff> {
         if from_left != from_right {
             let (source, target, role, label, _) = entries[start];
             out.push(EdgeDiff {
-                source: NodeId(source),
-                target: NodeId(target),
+                source: l.keys[source as usize].clone(),
+                target: l.keys[target as usize].clone(),
                 role,
                 label: label.to_string(),
                 left: from_left,
@@ -353,5 +386,8 @@ fn edge_diffs(l: &Prepared, r: &Prepared, a: &Alignment) -> Vec<EdgeDiff> {
         }
         start = end;
     }
+    out.sort_by(|a, b| {
+        (&a.source, &a.target, a.role, &a.label).cmp(&(&b.source, &b.target, b.role, &b.label))
+    });
     out
 }

@@ -100,9 +100,9 @@ fn derived(roles: &str) -> String {
 
 /// The changed nodes between the two worlds, as (function, change).
 fn changed(corpus: &Corpus, unit: &str) -> BTreeSet<(String, String)> {
-    let outcome = build(corpus, unit, "left", "right", None, None, false).unwrap();
+    let outcome = build(corpus, unit, "left", "right", None, None).unwrap();
     outcome
-        .table
+        .table(false)
         .to_json()
         .as_array()
         .unwrap()

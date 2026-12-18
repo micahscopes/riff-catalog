@@ -34,6 +34,8 @@ pub enum CatalogError {
     MissingDimension { dimension: &'static str },
     #[error("graph contains a cycle at {key}")]
     CycleDetected { key: String },
+    #[error("the kept hashes do not describe this graph")]
+    HashesDoNotFit,
     #[error("invalid artifact reference: {reason}")]
     InvalidReference { reason: String },
 }

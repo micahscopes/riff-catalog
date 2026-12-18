@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use riff_catalog_core::{
-    CatalogError, Digest, Dimension, EdgeRole, Graph, HashPolicy, Keys, Node,
+    CatalogError, Digest, Dimension, DimensionDigests, EdgeRole, Graph, HashPolicy, Keys, Node,
     NodeKey, joint_node_digests,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{AlignOptions, NodeId};
 
@@ -244,19 +244,139 @@ impl<'g> Interner<'g> {
     }
 }
 
-/// Hash `graph` with free keys over the matching facts and index it.
+/// What [`prepare_hashed`] reads from the hashing of one graph: for each node,
+/// in key order, its digests and component, and the components with the edges
+/// between them. It is a function of the graph's content and the options'
+/// `level` and `matching` alone, so it can be kept and used again for the same
+/// graph. [`hash`] makes it. Every edge between components goes to a lower
+/// component index.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hashed {
+    nodes: Vec<HashedNode>,
+    components: Vec<HashedComponent>,
+    /// (from, to) component indices of the edges between components.
+    edges: Vec<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct HashedNode {
+    digest: Digest,
+    local: Digest,
+    component: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct HashedComponent {
+    /// Positions of the members in key order.
+    members: Vec<u32>,
+    digest: Digest,
+}
+
+impl Hashed {
+    /// Whether this can describe `graph`: it has one entry per node and every
+    /// index it holds is in range. A [`Hashed`] read back from storage is checked
+    /// with this before it is used.
+    pub fn fits(&self, graph: &Graph) -> bool {
+        let (nodes, components) = (self.nodes.len(), self.components.len() as u32);
+        nodes == graph.nodes.len()
+            && self.nodes.iter().all(|node| node.component < components)
+            && self
+                .components
+                .iter()
+                .all(|c| c.members.iter().all(|&m| (m as usize) < nodes))
+            && self.edges.iter().all(|&(from, to)| to < from && from < components)
+    }
+}
+
+/// Hash `graph` with free keys over the matching facts: the part of [`prepare`]
+/// that costs time and depends on the graph's content alone.
 ///
-/// The result holds the graph and a copy of the options and borrows nothing.
 /// Fails when the matching facts do not include structure, which carries node
 /// kinds, and for every reason hashing can fail.
-pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, CatalogError> {
+pub fn hash(graph: &Graph, options: &AlignOptions) -> Result<Hashed, CatalogError> {
     if !options.matching.contains(&Dimension::Structure) {
         return Err(CatalogError::MissingDimension {
             dimension: Dimension::Structure.as_str(),
         });
     }
     let policy = HashPolicy::new(options.level.as_str(), Keys::Free)?;
-    let hashes = joint_node_digests(&policy, &graph, &options.matching)?;
+    let hashes = joint_node_digests(&policy, graph, &options.matching)?;
+    let structure = |digests: &DimensionDigests| {
+        digests
+            .get(Dimension::Structure)
+            .copied()
+            .ok_or(CatalogError::MissingDimension {
+                dimension: Dimension::Structure.as_str(),
+            })
+    };
+    let at: HashMap<&NodeKey, u32> = hashes
+        .nodes
+        .keys()
+        .enumerate()
+        .map(|(i, key)| (key, i as u32))
+        .collect();
+    let nodes = hashes
+        .nodes
+        .values()
+        .map(|hashed| {
+            Ok(HashedNode {
+                digest: structure(&hashed.tree)?,
+                local: structure(&hashed.local)?,
+                component: hashed.component_index,
+            })
+        })
+        .collect::<Result<Vec<_>, CatalogError>>()?;
+    let components = hashes
+        .components
+        .iter()
+        .map(|component| {
+            let mut members: Vec<u32> = component.members.iter().map(|key| at[key]).collect();
+            members.sort_unstable();
+            Ok(HashedComponent {
+                members,
+                digest: structure(&component.digests)?,
+            })
+        })
+        .collect::<Result<Vec<_>, CatalogError>>()?;
+    let edges = hashes
+        .component_edges
+        .iter()
+        .map(|edge| (edge.from, edge.to))
+        .collect();
+    Ok(Hashed {
+        nodes,
+        components,
+        edges,
+    })
+}
+
+/// Hash `graph` with free keys over the matching facts and index it.
+///
+/// The result holds the graph and a copy of the options and borrows nothing.
+/// Fails when the matching facts do not include structure, which carries node
+/// kinds, and for every reason hashing can fail.
+pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, CatalogError> {
+    let hashed = hash(&graph, options)?;
+    prepare_hashed(graph, options, &hashed)
+}
+
+/// [`prepare`] with the hashing already done: `hashed` must be [`hash`] of
+/// `graph` under `options`, or a copy of it that was kept. Fails with
+/// [`CatalogError::HashesDoNotFit`] when `hashed` cannot describe `graph`
+/// ([`Hashed::fits`]), and when the matching facts do not include structure.
+pub fn prepare_hashed(
+    graph: Arc<Graph>,
+    options: &AlignOptions,
+    hashed: &Hashed,
+) -> Result<Prepared, CatalogError> {
+    if !options.matching.contains(&Dimension::Structure) {
+        return Err(CatalogError::MissingDimension {
+            dimension: Dimension::Structure.as_str(),
+        });
+    }
+    if !hashed.fits(&graph) {
+        return Err(CatalogError::HashesDoNotFit);
+    }
 
     // Provisional ids in key order, which is the order the hashes list nodes in.
     // They only index the arrays below until the walk assigns the real ids.
@@ -269,29 +389,9 @@ pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, Ca
         .map(|(i, key)| (*key, i as u32))
         .collect();
 
-    let mut tdigest: Vec<Digest> = Vec::with_capacity(n);
-    let mut tlocal: Vec<Digest> = Vec::with_capacity(n);
-    let mut tcomp: Vec<u32> = Vec::with_capacity(n);
-    for hashed in hashes.nodes.values() {
-        let digest =
-            hashed
-                .tree
-                .get(Dimension::Structure)
-                .ok_or(CatalogError::MissingDimension {
-                    dimension: Dimension::Structure.as_str(),
-                })?;
-        let local =
-            hashed
-                .local
-                .get(Dimension::Structure)
-                .ok_or(CatalogError::MissingDimension {
-                    dimension: Dimension::Structure.as_str(),
-                })?;
-        tdigest.push(*digest);
-        tlocal.push(*local);
-        tcomp.push(hashed.component_index);
-    }
-    debug_assert!(hashes.nodes.keys().eq(tkeys.iter().copied()));
+    let tdigest: Vec<Digest> = hashed.nodes.iter().map(|node| node.digest).collect();
+    let tlocal: Vec<Digest> = hashed.nodes.iter().map(|node| node.local).collect();
+    let tcomp: Vec<u32> = hashed.nodes.iter().map(|node| node.component).collect();
 
     // Child links, each parent's in (label, ordinal, digest, key order).
     let mut tchildren: Vec<Vec<(&str, u32, u32)>> = vec![Vec::new(); n];
@@ -411,29 +511,23 @@ pub fn prepare(graph: Arc<Graph>, options: &AlignOptions) -> Result<Prepared, Ca
         .filter(|&id| parents[id as usize].is_empty())
         .collect();
 
-    let components: Vec<Vec<u32>> = hashes
+    let components: Vec<Vec<u32>> = hashed
         .components
         .iter()
         .map(|component| {
-            let mut members: Vec<u32> = component.members.iter().map(|key| ids[key]).collect();
+            let mut members: Vec<u32> = component
+                .members
+                .iter()
+                .map(|&t| by_key[t as usize])
+                .collect();
             members.sort_unstable();
             members
         })
         .collect();
-    let comp_digest = hashes
-        .components
-        .iter()
-        .map(|component| {
-            component.digests.get(Dimension::Structure).copied().ok_or(
-                CatalogError::MissingDimension {
-                    dimension: Dimension::Structure.as_str(),
-                },
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let comp_digest: Vec<Digest> = hashed.components.iter().map(|c| c.digest).collect();
     let mut comp_out: Vec<Vec<u32>> = vec![Vec::new(); components.len()];
-    for edge in &hashes.component_edges {
-        comp_out[edge.from as usize].push(edge.to);
+    for &(from, to) in &hashed.edges {
+        comp_out[from as usize].push(to);
     }
     for list in &mut comp_out {
         list.sort_unstable();

@@ -227,35 +227,39 @@ fn run_with<'g>(left: &'g Built, right: &'g Built, options: &AlignOptions) -> Ru
 }
 
 impl Run<'_> {
-    fn lid(&self, name: &str) -> NodeId {
-        self.l
-            .id_of(&self.left.named[name])
-            .unwrap_or_else(|| panic!("no left node `{name}`"))
-    }
-
-    fn rid(&self, name: &str) -> NodeId {
-        self.r
-            .id_of(&self.right.named[name])
-            .unwrap_or_else(|| panic!("no right node `{name}`"))
-    }
-
+    /// The entry of a left node: its pair, or the node alone.
     fn lchange(&self, name: &str) -> &NodeChange {
-        &self.d.left[self.lid(name).0 as usize]
+        let key = &self.left.named[name];
+        self.d
+            .nodes
+            .iter()
+            .find(|entry| entry.node == *key && entry.change != NodeChange::OnlyRight)
+            .map(|entry| &entry.change)
+            .unwrap_or_else(|| panic!("no entry for left `{name}`"))
     }
 
+    /// The entry of a right node: its pair, or the node alone.
     fn rchange(&self, name: &str) -> &NodeChange {
-        &self.d.right[self.rid(name).0 as usize]
+        let key = &self.right.named[name];
+        self.d
+            .nodes
+            .iter()
+            .find(|entry| match &entry.change {
+                NodeChange::OnlyLeft => false,
+                NodeChange::OnlyRight => entry.node == *key,
+                NodeChange::Matched { partner, .. } => partner == key,
+            })
+            .map(|entry| &entry.change)
+            .unwrap_or_else(|| panic!("no entry for right `{name}`"))
     }
 
     /// The pair the left node is in: the right node's name and how they were paired.
     fn partner(&self, name: &str) -> Option<(String, MatchedBy)> {
-        let (partner, how) = self.a.left[self.lid(name).0 as usize]?;
-        let found = self
-            .right
-            .named
-            .iter()
-            .find(|(_, key)| self.r.id_of(key) == Some(partner));
-        Some((found.expect("partner has a name").0.clone(), how))
+        let NodeChange::Matched { partner, by, .. } = self.lchange(name) else {
+            return None;
+        };
+        let found = self.right.named.iter().find(|(_, key)| *key == partner);
+        Some((found.expect("partner has a name").0.clone(), *by))
     }
 
     fn expect_pair(&self, left: &str, right: &str, how: MatchedBy) {
@@ -274,7 +278,7 @@ impl Run<'_> {
 
     fn diff(&self, left: &str) -> &PairDiff {
         match self.lchange(left) {
-            NodeChange::Matched(_, _, diff) => diff,
+            NodeChange::Matched { diff, .. } => diff,
             other => panic!("left `{left}` is {other:?}"),
         }
     }
@@ -287,41 +291,54 @@ impl Run<'_> {
         *self.rchange(name) == NodeChange::OnlyRight
     }
 
-    /// The two sides of the pairing and of the differences agree with each other.
+    /// The pairing and the differences agree with each other: every node of
+    /// either side has one entry, and the pairs are the pairs of the alignment.
     fn check_consistent(&self) {
+        assert!(
+            self.d.nodes.windows(2).all(|w| w[0].node <= w[1].node),
+            "entries are in key order"
+        );
+        let mut lefts = BTreeMap::new();
+        let mut rights = BTreeMap::new();
+        for entry in &self.d.nodes {
+            let seen = match entry.change {
+                NodeChange::OnlyRight => rights.insert(&entry.node, entry),
+                _ => lefts.insert(&entry.node, entry),
+            };
+            assert!(seen.is_none(), "one entry per node: {:?}", entry.node);
+        }
+        let mut paired = 0;
         for (x, entry) in self.a.left.iter().enumerate() {
-            if let Some((y, how)) = entry {
-                assert_eq!(self.a.right[y.0 as usize], Some(NodeId(x as u32)));
-                if *how != MatchedBy::Key {
-                    assert_eq!(
-                        self.l.kind(NodeId(x as u32)),
-                        self.r.kind(*y),
-                        "paired nodes have one kind"
-                    );
+            let key = self.l.key(NodeId(x as u32));
+            let found = lefts.get(key).expect("every left node has an entry");
+            match (entry, &found.change) {
+                (Some((y, how)), NodeChange::Matched { partner, by, .. }) => {
+                    assert_eq!(self.a.right[y.0 as usize], Some(NodeId(x as u32)));
+                    assert_eq!((partner, *by), (self.r.key(*y), *how));
+                    if *how != MatchedBy::Key {
+                        assert_eq!(
+                            self.l.kind(NodeId(x as u32)),
+                            self.r.kind(*y),
+                            "paired nodes have one kind"
+                        );
+                    }
+                    paired += 1;
                 }
-                let (NodeChange::Matched(a, how_a, diff_a), NodeChange::Matched(b, how_b, diff_b)) =
-                    (&self.d.left[x], &self.d.right[y.0 as usize])
-                else {
-                    panic!("paired nodes must be Matched on both sides");
-                };
-                assert_eq!((*a, *how_a), (*y, *how));
-                assert_eq!((*b, *how_b), (NodeId(x as u32), *how));
-                assert_eq!(diff_a, diff_b);
+                (None, NodeChange::OnlyLeft) => {}
+                (pair, change) => panic!("pairing {pair:?} but entry {change:?}"),
             }
         }
         for (y, entry) in self.a.right.iter().enumerate() {
-            match entry {
-                Some(x) => assert_eq!(
-                    self.a.left[x.0 as usize].map(|(partner, _)| partner),
-                    Some(NodeId(y as u32))
-                ),
-                None => assert_eq!(self.d.right[y], NodeChange::OnlyRight),
+            if entry.is_none() {
+                let key = self.r.key(NodeId(y as u32));
+                assert!(rights.contains_key(key), "unpaired right node has an entry");
             }
         }
+        assert_eq!(self.d.nodes.len(), self.l.len() + self.r.len() - paired);
         assert_eq!(self.a.gave_up_gaps, 0, "no common subsequence gave up");
-        let paired = self.a.left.iter().flatten().count() as u32;
-        assert_eq!(self.d.summary.only_left, self.l.len() as u32 - paired);
-        assert_eq!(self.d.summary.only_right, self.r.len() as u32 - paired);
+        assert_eq!(self.d.summary.gave_up_gaps, self.a.gave_up_gaps);
+        assert_eq!(self.d.summary.only_left, (self.l.len() - paired) as u32);
+        assert_eq!(self.d.summary.only_right, (self.r.len() - paired) as u32);
     }
 
     /// (left id, right id, how) for every pair, by left id.
@@ -340,7 +357,7 @@ fn no_diff() -> PairDiff {
         moved: None,
         own: BTreeSet::new(),
         links: false,
-        below: false,
+        below: BTreeSet::new(),
     }
 }
 
@@ -418,7 +435,7 @@ fn an_insertion_is_not_a_move() {
         run.expect_pair(name, name, MatchedBy::InsideIdentical);
     }
     assert!(run.diff("root").links);
-    assert!(!run.diff("root").below, "the root's links already differ");
+    assert!(run.diff("root").below.is_empty(), "the root's links already differ");
 }
 
 // 3. Two distinct blocks swap places.
@@ -512,7 +529,7 @@ fn a_block_that_changes_group_is_reparented() {
     run.expect_pair("k1", "k1", MatchedBy::Sequence);
     run.expect_pair("k2", "k2", MatchedBy::Sequence);
     assert!(run.diff("k1").links && run.diff("k2").links);
-    assert!(run.diff("root").below && !run.diff("root").links);
+    assert!(!run.diff("root").below.is_empty() && !run.diff("root").links);
 }
 
 /// Like [`two_groups`], but both groups are children under one label, so that
@@ -551,7 +568,7 @@ fn groups_in_one_sequence_pair_by_kind_not_by_overlap() {
     assert_eq!(run.diff("A").moved, Some(Move::Reparented));
     assert!(run.diff("k1").links && run.diff("k2").links);
     assert!(run.diff("k1").own.is_empty() && run.diff("k2").own.is_empty());
-    assert!(run.diff("root").below && !run.diff("root").links);
+    assert!(!run.diff("root").below.is_empty() && !run.diff("root").links);
     assert_eq!(run.d.summary.only_left + run.d.summary.only_right, 0);
 }
 
@@ -598,7 +615,7 @@ fn groups_in_one_set_pair_by_own_facts_not_by_overlap() {
             "{context}"
         );
         assert!(
-            run.diff("root").below && !run.diff("root").links,
+            !run.diff("root").below.is_empty() && !run.diff("root").links,
             "{context}"
         );
         assert_eq!(
@@ -627,9 +644,10 @@ fn a_changed_leaf_pairs_by_sequence_and_ripples_up() {
     assert_eq!(run.diff("B/mul").own, [Dimension::Structure].into());
     run.expect_pair("B/add", "B/add", MatchedBy::IdenticalSubtree);
     run.expect_pair("B/sub", "B/sub", MatchedBy::IdenticalSubtree);
-    assert!(run.diff("B").below);
-    assert!(run.diff("root").below);
-    assert!(!run.diff("B/add").below);
+    let structure: BTreeSet<Dimension> = [Dimension::Structure].into();
+    assert_eq!(run.diff("B").below, structure, "the names facts below are the same");
+    assert_eq!(run.diff("root").below, structure);
+    assert!(run.diff("B/add").below.is_empty());
     run.expect_pair("B", "B", MatchedBy::Sequence);
 }
 
@@ -659,7 +677,7 @@ fn a_partly_changed_block_is_recovered_by_overlap() {
     run.expect_pair("S2", "S2", MatchedBy::IdenticalSubtree);
     run.expect_pair("c", "c", MatchedBy::Sequence);
     assert_eq!(run.diff("c").own, [Dimension::Structure].into());
-    assert!(run.diff("B").below);
+    assert!(!run.diff("B").below.is_empty());
     assert!(run.diff("root").links);
 }
 
@@ -979,18 +997,18 @@ fn with_reference(target: &str) -> Built {
 fn a_reference_to_an_equal_node_is_an_edge_difference_only() {
     let (left, right) = (with_reference("let1"), with_reference("let2"));
     let run = run(&left, &right, KeyUse::Ignore);
-    let (source, first, second) = (run.lid("use"), run.lid("let1"), run.lid("let2"));
+    let key = |name: &str| left.named[name].clone();
     assert_eq!(run.d.edges.len(), 2, "{:?}", run.d.edges);
-    let edge = |target: NodeId, left, right| riff_catalog_align::EdgeDiff {
-        source,
+    let edge = |target: NodeKey, left, right| riff_catalog_align::EdgeDiff {
+        source: key("use"),
         target,
         role: EdgeRole::Reference,
         label: "of".into(),
         left,
         right,
     };
-    assert!(run.d.edges.contains(&edge(first, 1, 0)));
-    assert!(run.d.edges.contains(&edge(second, 0, 1)));
+    assert!(run.d.edges.contains(&edge(key("let1"), 1, 0)));
+    assert!(run.d.edges.contains(&edge(key("let2"), 0, 1)));
     assert_eq!(
         run.d.summary,
         Summary {
@@ -1033,10 +1051,15 @@ fn a_changed_cycle_is_matched_only_through_keys() {
     );
     assert!(anchored.diff("b").own.is_empty() && !anchored.diff("b").links);
     assert!(
-        anchored.diff("b").below,
+        !anchored.diff("b").below.is_empty(),
         "b is in a cycle with a, which changed"
     );
-    assert!(!anchored.diff("a").below);
+    assert!(anchored.diff("a").below.is_empty());
+    let cycle_of = |name: &str| {
+        let key = &left.named[name];
+        anchored.d.nodes.iter().find(|entry| entry.node == *key).unwrap().cycle
+    };
+    assert_eq!((cycle_of("a"), cycle_of("b")), (2, 2), "both are in a cycle of two");
     assert_eq!(
         anchored.d.summary,
         Summary {
@@ -1472,12 +1495,19 @@ fn results_serialize_and_read_back() {
 
     let value = serde_json::to_value(&run.d).unwrap();
     assert_eq!(value["summary"]["only_left"], 0);
-    assert_eq!(value["left"][0]["matched"][1], "root");
-    let changed = value["left"]
+    let root = &value["nodes"][0];
+    assert_eq!(root["node"], serde_json::to_value(&left.named["root"]).unwrap());
+    assert_eq!(root["change"]["matched"]["by"], "root");
+    assert_eq!(
+        root["change"]["matched"]["partner"],
+        serde_json::to_value(&right.named["root"]).unwrap()
+    );
+    assert!(root.get("cycle").is_none(), "no cycle is not written");
+    let changed = value["nodes"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|change| change["matched"][2]["own"][0] == "structure")
+        .filter(|entry| entry["change"]["matched"]["diff"]["own"][0] == "structure")
         .count();
     assert_eq!(changed, 1);
     assert_eq!(serde_json::to_value(NodeId(7)).unwrap(), 7);
@@ -1487,6 +1517,37 @@ fn results_serialize_and_read_back() {
         serde_json::to_value(NodeChange::OnlyLeft).unwrap(),
         "only_left"
     );
+}
+
+/// Hashing is a stage of its own: what it returns, kept through serialization
+/// and handed to `prepare_hashed`, prepares the graph as `prepare` does, and a
+/// kept result that cannot describe the graph is refused.
+#[test]
+fn kept_hashes_prepare_a_graph_as_hashing_it_does() {
+    let left = program(Spelling::Counter, &[leaf("a"), leaf("b"), block("B", &["p"])]);
+    let right = program(Spelling::Counter, &[leaf("a"), leaf("x"), block("B", &["p"])]);
+    let options = options(KeyUse::Anchor);
+
+    let kept = |built: &Built| {
+        let hashed = riff_catalog_align::hash(&built.graph, &options).unwrap();
+        let text = serde_json::to_string(&hashed).unwrap();
+        let back: riff_catalog_align::Hashed = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, hashed);
+        assert!(back.fits(&built.graph));
+        riff_catalog_align::prepare_hashed(built.graph.clone(), &options, &back).unwrap()
+    };
+    let (l, r) = (kept(&left), kept(&right));
+    let a = align(&l, &r).unwrap();
+    let d = classify(&l, &r, &a, &compared());
+    assert_eq!(d, run(&left, &right, KeyUse::Anchor).d);
+
+    let hashed = riff_catalog_align::hash(&left.graph, &options).unwrap();
+    let other = program(Spelling::Counter, &[leaf("a")]);
+    assert!(!hashed.fits(&other.graph));
+    assert!(matches!(
+        riff_catalog_align::prepare_hashed(other.graph.clone(), &options, &hashed),
+        Err(CatalogError::HashesDoNotFit)
+    ));
 }
 
 /// A group of siblings that is long and made of one repeated statement, with a
@@ -1518,6 +1579,7 @@ fn a_long_group_of_repeats_reports_that_the_subsequence_gave_up() {
             moved: 1,
             own: 1,
             links: 1,
+            gave_up_gaps: 1,
             ..summary()
         },
         "the repeats pair in order; the odd statements pair by kind"
