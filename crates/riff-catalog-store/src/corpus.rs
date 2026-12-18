@@ -24,15 +24,12 @@ use crate::subject_index::SubjectIndex;
 
 /// Cheaply decide whether a raw JSONL line is a `Graph` record without parsing
 /// it. `Record` is internally tagged (`#[serde(tag = "record")]`) and written
-/// compactly, so the tag is the first field on every line. We scan only a short
-/// prefix, keeping this O(1) regardless of the graph payload's size (a single
-/// graph line can be hundreds of MB). The tag is ASCII, so a byte-level search
-/// is robust to any UTF-8 content further along the line.
+/// compactly, so the tag is the first field on every line. We look only at the
+/// start of the line, keeping this O(1) regardless of the graph payload's size
+/// (a single graph line can be hundreds of MB), and so that no other record,
+/// whatever JSON an extension record holds, is taken for a graph.
 fn bytes_start_graph_record(bytes: &[u8]) -> bool {
-    const PREFIX: usize = 64;
-    const TAG: &[u8] = b"\"record\":\"graph\"";
-    let head = &bytes[..bytes.len().min(PREFIX)];
-    head.windows(TAG.len()).any(|window| window == TAG)
+    bytes.starts_with(b"{\"record\":\"graph\"")
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -42,15 +39,6 @@ pub enum Record {
         artifact_id: String,
         owner: String,
         origin: String,
-        pipeline: String,
-        optimize: bool,
-        /// The compiler version this artifact was produced with (e.g.
-        /// "0.8.24+commit.e11b9ed9"). Provenance only — NEVER folded into a
-        /// shape fingerprint, which stays compiler-version-independent so the
-        /// same source rhymes across versions. Lets a query ask "same shape"
-        /// and "same shape AND same compiler" as two separate questions.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        compiler: Option<String>,
         label: Option<String>,
     },
     Graph {
@@ -87,22 +75,6 @@ pub enum Record {
         exactness: Exactness,
         node_count: usize,
     },
-    Observation {
-        artifact_id: String,
-        owner: String,
-        unit: String,
-        level: String,
-        name: String,
-        schema: String,
-        stage_kind: String,
-        stage: String,
-        ordinal: u64,
-        function_graph_id: u64,
-        duration_us: u64,
-        metrics: BTreeMap<String, u64>,
-        identity_address: String,
-        shape_address: String,
-    },
     Claim {
         claim: Claim,
         left_display: String,
@@ -122,6 +94,59 @@ pub enum Record {
     Check { check: Check },
     /// The declaration the corpus's units of one recipe were admitted under.
     Declaration { declaration: RecipeDecl },
+    /// A record of a tool's own, kept beside the ones above. Core stores and
+    /// returns it ([`Corpus::extensions`]) and never reads inside `data`. It
+    /// never enters a digest, an id, a query result or the subject index. It
+    /// is written and replaced with the batch it is written in, like any
+    /// other record.
+    Extension {
+        /// A versioned name chosen by the tool, such as `acme.timing/1`.
+        kind: String,
+        /// The batch the record belongs to, when the tool wants that tie.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact_id: Option<String>,
+        data: serde_json::Value,
+    },
+}
+
+/// One extension record as read back: see [`Record::Extension`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionRecord {
+    pub kind: String,
+    pub artifact_id: Option<String>,
+    pub data: serde_json::Value,
+}
+
+/// An extension kind must be a name: not empty, no control characters.
+fn check_extension_kind(kind: &str) -> Result<()> {
+    if kind.is_empty() {
+        anyhow::bail!("an extension record kind must not be empty");
+    }
+    if kind.chars().any(char::is_control) {
+        anyhow::bail!("an extension record kind must not contain control characters: {kind:?}");
+    }
+    Ok(())
+}
+
+/// The record kinds an older tool wrote that no tool reads any more, with what
+/// to tell the reader. A line of one is refused where records are read in
+/// full, never reinterpreted.
+const RETIRED_KINDS: [(&str, &str); 1] = [(
+    "observation",
+    "an older riff-catalog-lab tool wrote it, and core no longer has this record kind (a tool now keeps such \
+     records as extension records)",
+)];
+
+/// For a line that did not parse as a current record: the retired kind it
+/// names, if it is one.
+fn retired_line(line: &str) -> Option<&'static (&'static str, &'static str)> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let tag = value.get("record")?.as_str()?;
+    RETIRED_KINDS.iter().find(|(kind, _)| *kind == tag)
+}
+
+fn retired_kind_error(path: &Path, line_no: usize, (kind, why): &(&str, &str)) -> anyhow::Error {
+    anyhow::anyhow!("{}:{line_no}: {kind} record: {why}; ingest the corpus again", path.display())
 }
 
 /// The record kinds read under [`CLAIMS_SCHEMA_VERSION`] only: a line of
@@ -432,6 +457,11 @@ impl Corpus {
     }
 
     fn write_records(&self, file_stem: &str, records: &[Record], append: bool) -> Result<()> {
+        for record in records {
+            if let Record::Extension { kind, .. } = record {
+                check_extension_kind(kind)?;
+            }
+        }
         // Store the declaration of every recipe these records hold units of,
         // before the units themselves.
         let recipes: std::collections::BTreeSet<&str> = records
@@ -552,6 +582,14 @@ impl Corpus {
                         // A malformed current line is for the claims readers to report.
                         Some(_) if claims == ClaimsLines::Skip => continue,
                         _ => {
+                            // A kind no tool reads any more is a format change,
+                            // not a malformed line; a digest-only read goes on.
+                            if let Some(retired) = retired_line(&line) {
+                                if claims == ClaimsLines::Skip {
+                                    continue;
+                                }
+                                return Err(retired_kind_error(&path, line_no, retired));
+                            }
                             return Err(error).with_context(|| {
                                 format!("parsing {}:{}", path.display(), line_no)
                             });
@@ -575,6 +613,24 @@ impl Corpus {
             }
         }
         Ok(records)
+    }
+
+    /// The extension records of this kind, in the order the corpus's files
+    /// and the records in them are read. Core does not look inside `data`.
+    /// Refuses a corpus holding a record of a retired kind, or a claims-family
+    /// line of another schema version, like [`Corpus::load_non_graph_records`].
+    pub fn extensions(&self, kind: &str) -> Result<Vec<ExtensionRecord>> {
+        check_extension_kind(kind)?;
+        Ok(self
+            .load_non_graph_records()?
+            .into_iter()
+            .filter_map(|record| match record {
+                Record::Extension { kind: record_kind, artifact_id, data } if record_kind == kind => {
+                    Some(ExtensionRecord { kind: record_kind, artifact_id, data })
+                }
+                _ => None,
+            })
+            .collect())
     }
 
     pub fn digest_rows(&self, unit: &str, mode: &str) -> Result<Vec<DigestRow>> {
@@ -815,9 +871,6 @@ mod tests {
             artifact_id: id.to_owned(),
             owner: format!("owner:{id}"),
             origin: format!("origin:{id}"),
-            pipeline: "test".to_owned(),
-            optimize: false,
-            compiler: None,
             label: None,
         }
     }

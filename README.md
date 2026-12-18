@@ -97,7 +97,7 @@ incremental compiler.
 | `riff-catalog-exact` | exact comparison of small graphs |
 | `riff-catalog-view` | saved graph transforms |
 | `riff-catalog-claims` | recorded statements about addresses and about file contents |
-| `riff-catalog-store` | keeping graphs in a directory: adding, grouping, comparing, derived copies |
+| `riff-catalog-store` | keeping graphs in a directory: adding, grouping, comparing, derived copies, and a tool's own records (extension records) |
 | `riff-catalog-tool` | the `riffcat-core` command-line program |
 
 ## Use it from another language

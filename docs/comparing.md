@@ -11,7 +11,7 @@ offset  entity:calc.node offset root      reached content  constants
 offset  entity:calc.node offset root/rhs  own facts        constants
 ```
 
-Units with the same name are paired. Within a pair, nodes with the same key are paired first and the remaining nodes
+Units with the same name are paired, by the exact name (`step_1` and `step_2` are two units). Within a pair, nodes with the same key are paired first and the remaining nodes
 by content (`riff-catalog-align`), so a node that was renamed, or that moved or was inserted before, is still paired
 with its counterpart. Content is compared through each node's digest over the compared dimensions taken together in one
 graph, so two nodes that agree in each dimension but pair the facts differently are not taken for one another. The

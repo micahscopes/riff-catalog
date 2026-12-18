@@ -36,7 +36,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `add` | stores unit files under a world; adding a file again replaces what it stored before |
 | `bucket` | groups units that have the same address at a facet |
 | `overlap` | lists the addresses two selections share |
-| `diff` | compares two selections dimension by dimension; with `--nodes`, lists the nodes that differ, or with `--json` prints them as one object |
+| `diff` | compares two selections dimension by dimension, pairing units by their exact names; with `--nodes`, lists the nodes that differ, or with `--json` prints them as one object |
 | `root` | one hash for everything stored, whatever the order it was added in |
 | `recipes`, `declaration` | lists recipes; prints a declaration, or drafts one from example units |
 | `view` | applies a saved graph transform and stores the results |
@@ -49,5 +49,15 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`). `diff --nodes` also keeps
 the digests it computes in `node-digests/` there, so that a repeated comparison hashes nothing; the directory can be
 deleted at any time (see [comparing](comparing.md#the-digests-kept-in-the-corpus)).
+
+A tool built on the library can keep records of its own in the same files, as extension records. An extension record
+has a `kind`, a versioned name the tool chooses (for example `acme.timing/1`), an optional `artifact_id` that ties it to
+a batch, and `data`, any JSON. The commands store and replace it with its batch and never read `data`; it is not part
+of any digest, address or query result. A tool reads its records back with `Corpus::extensions(kind)`. A tool whose unit
+names carry a part that differs between runs can pass `diff` a function that maps a name to the key it is paired by
+(`run_with_pairing`); `riffcat-core` pairs by the exact name.
+
+A corpus written by an older tool may hold `observation` lines, a record kind that no longer exists. Reading the corpus
+in full stops with a message naming the file and line; ingest the corpus again with the tool that wrote it.
 
 More: [comparing two units node by node](comparing.md), [claims and attestations](claims.md).

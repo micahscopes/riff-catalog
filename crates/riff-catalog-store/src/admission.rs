@@ -140,9 +140,6 @@ pub fn admit_units(corpus: &Corpus, world: &str, scope: &str, units: &[Unit]) ->
         artifact_id: artifact.clone(),
         owner: world.to_string(),
         origin: scope.to_string(),
-        pipeline: "units".to_string(),
-        optimize: false,
-        compiler: None,
         label: Some(world.to_string()),
     }];
     let mut keys = std::collections::BTreeSet::new();

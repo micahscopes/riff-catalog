@@ -433,32 +433,32 @@ pub fn overlap(
     Ok(())
 }
 
+/// The pairing key of a unit name that pairs units by the exact name: the
+/// default for [`diff`].
+pub fn exact_name(name: &str) -> String {
+    name.to_string()
+}
+
+/// Per-dimension comparison of the units two selections pick. Units are
+/// paired by `pairing`, a function from a unit name to its pairing key: a
+/// tool whose producer decorates names (for example with a numeric suffix
+/// that differs between runs) passes a function that removes the decoration,
+/// and [`exact_name`] pairs by the name as it is.
 pub fn diff(
     corpus: &Corpus,
     unit: &str,
     left: &str,
     right: &str,
     name: Option<&str>,
+    pairing: &dyn Fn(&str) -> String,
     json: bool,
 ) -> Result<()> {
     // Per-dimension survival matrix across both view modes.
     let mut table = Table::new(&["name", "mode", "dimension", "A", "B", "same"]);
     for mode in ["identity", "shape"] {
         let rows = corpus.digest_rows(unit, mode)?;
-        // Name is a substring filter, and the comparison key strips solc's
-        // volatile `_<id>` suffixes so `fun_transfer_123` (unoptimized IR)
-        // lines up with `fun_transfer` (optimized).
-        let normalized = |raw: &str| -> String {
-            match raw.rsplit_once('_') {
-                Some((stem, suffix))
-                    if !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()) =>
-                {
-                    stem.to_string()
-                }
-                _ => raw.to_string(),
-            }
-        };
-        // Collisions after normalization (helpers in multiple objects,
+        // Name is a substring filter, and the comparison key is the name under
+        // `pairing`. Collisions after pairing (helpers in multiple objects,
         // duplicate ingests) stay VISIBLE as distinct keyed rows instead of
         // silently keeping the last one (external review pass 2, P2).
         let pick = |selector: &str| -> BTreeMap<String, &DigestRow> {
@@ -468,7 +468,7 @@ pub fn diff(
                 .filter(|row| matches_selector(row, selector))
                 .filter(|row| name.is_none_or(|n| row.name.contains(n)))
             {
-                grouped.entry(normalized(&row.name)).or_default().push(row);
+                grouped.entry(pairing(&row.name)).or_default().push(row);
             }
             let mut picked = BTreeMap::new();
             for (norm, group) in grouped {

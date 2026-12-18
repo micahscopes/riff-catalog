@@ -1575,3 +1575,25 @@ fn path_exactness_is_stated_by_the_caller_for_each_end() {
     assert_eq!(support_of(&["--exact", "row:w::=f", "--exact", "row:w::=g"]), "supported");
     assert_eq!(support_of(&["--allow-inexact-proof"]), "supported");
 }
+
+/// `diff` pairs units by their exact names: `step_1` and `step_2` are two
+/// units, one present on each side only, and a name is never reduced by
+/// removing a trailing number. Catches a pairing rule that treats a numeric
+/// suffix as decoration.
+#[test]
+fn diff_pairs_units_by_exact_name() {
+    let cli = Cli::with_units("pairing", &[unit("step_1", &["add"]), unit("step_2", &["add"])]);
+    let text = cli.ok(&["--json", "diff", "w::=step_1", "w::=step_2", "--unit", "toy-fn"]);
+    let rows: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let rows = rows.as_array().unwrap();
+    let names: std::collections::BTreeSet<&str> = rows.iter().map(|row| row["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["step_1", "step_2"].into(), "{text}");
+    for row in rows {
+        assert_eq!(row["same"], "DIFF", "{row}");
+        let (a, b) = if row["name"] == "step_1" { ("present", "absent") } else { ("absent", "present") };
+        assert_eq!((row["A"].as_str().unwrap(), row["B"].as_str().unwrap()), (a, b), "{row}");
+    }
+    // The same name on both sides is paired and compared dimension by dimension.
+    let text = cli.ok(&["--json", "diff", "w::=step_1", "w::=step_1", "--unit", "toy-fn"]);
+    assert!(text.contains("\"dimension\":\"structure\"") && !text.contains("absent"), "{text}");
+}

@@ -535,8 +535,20 @@ fn units_of(files: &[PathBuf]) -> Result<Vec<riff_catalog_core::Unit>> {
     Ok(units)
 }
 
-/// Run one generic command against a corpus.
+/// Run one generic command against a corpus. `diff` pairs units by their
+/// exact names.
 pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> {
+    run_with_pairing(corpus, json, &queries::exact_name, command)
+}
+
+/// Like [`run`], with `pairing` as the function from a unit name to the key
+/// `diff` pairs it by; see [`queries::diff`].
+pub fn run_with_pairing(
+    corpus: &mut Corpus,
+    json: bool,
+    pairing: &dyn Fn(&str) -> String,
+    command: CoreCommand,
+) -> Result<()> {
     match command {
         CoreCommand::Add { units, declarations: files, world } => {
             for file in &files {
@@ -617,7 +629,7 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
             if nodes {
                 node_diff::run(corpus, &unit, &left, &right, name.as_deref(), facet.as_deref(), json)
             } else {
-                queries::diff(corpus, &unit, &left, &right, name.as_deref(), json)
+                queries::diff(corpus, &unit, &left, &right, name.as_deref(), pairing, json)
             }
         }
         CoreCommand::Root { unit, mode, check } => {
