@@ -36,26 +36,25 @@ private def hexVal (n : Nat) : Option Nat :=
 
 /-- Read 64 lowercase hex digits as a digest, as the Rust `Digest::from_hex`
 does (uppercase and any other length are refused). The text is read as UTF-8
-bytes; a text of 64 characters that is not all ASCII is refused as not hex. -/
+bytes: 64 hex digits are 64 bytes, and a text with any other byte count, such as
+one with a non-ASCII character, is refused. -/
 def digestOfHex (hex : String) : Except String Digest :=
   let raw := hex.toUTF8
-  let count := (utf8Chars raw).length
-  if count != 64 then .error (strCat ["a digest has 64 hex digits, got ", toString count])
+  if raw.size != 64 then
+    .error (strCat ["a digest has 64 hex digits, got ", toString raw.size, " bytes"])
   else
     let out : Option ByteArray :=
-      if raw.size != 64 then none
-      else
-        (List.range 32).foldl (fun acc i =>
-          match acc with
+      (List.range 32).foldl (fun acc i =>
+        match acc with
+        | none => none
+        | some out =>
+          match hexVal raw[2 * i]!.toNat with
           | none => none
-          | some out =>
-            match hexVal raw[2 * i]!.toNat with
+          | some hi =>
+            match hexVal raw[2 * i + 1]!.toNat with
             | none => none
-            | some hi =>
-              match hexVal raw[2 * i + 1]!.toNat with
-              | none => none
-              | some lo => some (out.push (UInt8.ofNat (hi * 16 + lo))))
-          (some ByteArray.empty)
+            | some lo => some (out.push (UInt8.ofNat (hi * 16 + lo))))
+        (some ByteArray.empty)
     match out with
     | some bytes => .ok ⟨bytes⟩
     | none => .error (strCat ["not lowercase hex: ", hex])

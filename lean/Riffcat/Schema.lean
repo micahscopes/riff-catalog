@@ -18,11 +18,15 @@ namespace Riffcat
 
 /-! ## text helpers
 
-Text that is hashed or compared is handled as UTF-8 bytes. A `String` that is
-part of an interface is built by decoding bytes into characters and calling
-`String.ofList`, because `String.append` and the traversal functions of `String`
-depend on axioms in this Lean version, while `String.ofList`, `toUTF8` and
-`Char.ofNat` do not. -/
+Text that is hashed or compared is handled as UTF-8 bytes. Canonical keys exist
+only as bytes (`canonicalKeyBytes`), which are what the digests hash and what
+keys are compared and sorted by; they have no `String` form here. A few
+`String` values are still built by `strCat`, which joins strings through their
+bytes and decodes the result into characters, and then calls `String.ofList`,
+because `String.append` and the traversal functions of `String` depend on axioms
+in this Lean version, while `String.ofList`, `toUTF8` and `Char.ofNat` do not.
+`strCat` builds the text of error messages, `dimensionsKey` and the field names
+of a joint graph (`jointGraph`). -/
 
 /-- Lexicographic byte order (Rust `Vec<u8>` and `str` Ord): the first differing
 byte decides; a proper prefix is smaller. `i` is the index being compared and
@@ -113,12 +117,15 @@ deriving Inhabited
 def hexDigits : Array Char :=
   #['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f']
 
-def Digest.toHex (d : Digest) : String :=
+/-- Lowercase hex of a byte array, two digits per byte. -/
+def hexOfBytes (b : ByteArray) : String :=
   String.ofList
-    ((List.range d.bytes.size).foldl
+    ((List.range b.size).foldl
       (fun (acc : List Char) i =>
-        let byte := (d.bytes.get! i).toNat
+        let byte := (b.get! i).toNat
         hexDigits[byte % 16]! :: hexDigits[byte / 16]! :: acc) []).reverse
+
+def Digest.toHex (d : Digest) : String := hexOfBytes d.bytes
 
 /-- Two digests are equal when their hex renderings are equal, which is when
 their bytes are equal (the rendering is injective). -/
@@ -289,9 +296,6 @@ def EntityKey.canonicalKeyBytes (k : EntityKey) : ByteArray :=
   k.kind.raw.toUTF8 ++ unitSepBytes ++ k.owner.raw.toUTF8 ++ unitSepBytes
     ++ k.localName.raw.toUTF8
 
-def EntityKey.canonicalKey (k : EntityKey) : String :=
-  utf8ToString k.canonicalKeyBytes
-
 inductive NodeKey where
   | entity (key : EntityKey)
   | derived (owner : EntityKey) (localName : Name)
@@ -302,9 +306,6 @@ def NodeKey.canonicalKeyBytes : NodeKey → ByteArray
   | .entity key => "entity:".toUTF8 ++ key.canonicalKeyBytes
   | .derived owner localName =>
       "derived:".toUTF8 ++ owner.canonicalKeyBytes ++ unitSepBytes ++ localName.raw.toUTF8
-
-def NodeKey.canonicalKey (k : NodeKey) : String :=
-  utf8ToString k.canonicalKeyBytes
 
 /-- Node keys compare by their canonical key string, matching how `build`
 sorts nodes and how `BTreeMap<NodeKey, _>` is iterated for the digest. Equal
@@ -324,9 +325,6 @@ def GraphKey.new (owner : EntityKey) (localName : String) : Except String GraphK
 /-- The canonical key as UTF-8 bytes. -/
 def GraphKey.canonicalKeyBytes (k : GraphKey) : ByteArray :=
   k.owner.canonicalKeyBytes ++ unitSepBytes ++ k.localName.raw.toUTF8
-
-def GraphKey.canonicalKey (k : GraphKey) : String :=
-  utf8ToString k.canonicalKeyBytes
 
 instance : BEq GraphKey where
   beq a b := a.canonicalKeyBytes == b.canonicalKeyBytes
@@ -428,14 +426,14 @@ def validate (g : Graph) : Except String Unit := do
     .error "duplicate node key"
   g.children.foldlM (fun _ c => do
     unless g.hasNode c.parent do
-      .error (strCat ["missing node key ", c.parent.canonicalKey])
+      .error (strCat ["missing node key ", hexOfBytes c.parent.canonicalKeyBytes])
     unless g.hasNode c.child do
-      .error (strCat ["missing node key ", c.child.canonicalKey])) ()
+      .error (strCat ["missing node key ", hexOfBytes c.child.canonicalKeyBytes])) ()
   g.edges.foldlM (fun _ e => do
     unless g.hasNode e.source do
-      .error (strCat ["missing node key ", e.source.canonicalKey])
+      .error (strCat ["missing node key ", hexOfBytes e.source.canonicalKeyBytes])
     unless g.hasNode e.target do
-      .error (strCat ["missing node key ", e.target.canonicalKey])) ()
+      .error (strCat ["missing node key ", hexOfBytes e.target.canonicalKeyBytes])) ()
   return ()
 
 end Graph

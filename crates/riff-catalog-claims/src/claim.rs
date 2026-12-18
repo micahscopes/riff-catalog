@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use riff_catalog_core::meta::MetaRecord;
@@ -7,6 +5,7 @@ use riff_catalog_core::{Digest, Facet, FacetAddress, Name};
 
 use crate::CLAIMS_SCHEMA_VERSION;
 use crate::error::ClaimsError;
+use crate::record_set::{Identified, RecordSet};
 
 /// The relation a claim asserts. Only equivalence merges classes. A directed
 /// relation (refines, lowers to) is a [`crate::Link`], a separate record that
@@ -135,35 +134,11 @@ impl Claim {
     }
 }
 
+impl Identified for Claim {
+    fn record_id(&self) -> Digest {
+        self.claim_id()
+    }
+}
+
 /// Deduplicating set of claims, keyed by claim id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaimSet {
-    claims: BTreeMap<Digest, Claim>,
-}
-
-impl ClaimSet {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Returns false if an identical claim (same id) was already present.
-    pub fn insert(&mut self, claim: Claim) -> bool {
-        self.claims.insert(claim.claim_id(), claim).is_none()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&Digest, &Claim)> {
-        self.claims.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.claims.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.claims.is_empty()
-    }
-
-    pub fn get(&self, claim_id: &Digest) -> Option<&Claim> {
-        self.claims.get(claim_id)
-    }
-}
+pub type ClaimSet = RecordSet<Claim>;

@@ -65,7 +65,7 @@ fn all_facets(keys: Keys) -> Vec<Facet> {
 /// where the address needs it.
 fn address_and_exactness(graph: &Graph, hashes: &GraphHashes, facet: &Facet, keys: Keys) -> (Digest, bool) {
     if hashes.needs_joint(facet) {
-        let pass = joint_pass(&policy(keys), graph, &facet.dimensions).unwrap();
+        let pass = joint_passes(&policy(keys), graph, hashes).unwrap()[&dimensions_key(&facet.dimensions)];
         (FacetAddress::joint(facet.clone(), pass.digest).address_digest(), pass.discrete)
     } else {
         (hashes.facet_address(facet).unwrap().address_digest(), hashes.facet_exact(facet))
@@ -405,14 +405,9 @@ fn a_facet_that_needs_the_joint_pass_is_exact_when_the_joint_colouring_is_discre
     let passes = joint_passes(&policy(Keys::Free), &distinct, &hashes).unwrap();
     let joint_key = dimensions_key(&facet.dimensions);
     assert!(passes[&joint_key].discrete);
-    let discrete: BTreeSet<String> = passes.iter().filter(|(_, pass)| pass.discrete).map(|(k, _)| k.clone()).collect();
-    assert!(hashes.facet_exact_with_joint(&facet, &discrete));
-    assert_eq!(passes[&joint_key].digest, joint_digest(&policy(Keys::Free), &distinct, &facet.dimensions).unwrap());
-    assert_eq!(
-        joint_digests(&policy(Keys::Free), &distinct, &hashes).unwrap()[&joint_key],
-        passes[&joint_key].digest,
-        "joint_digests and joint_passes agree"
-    );
+    let address = facet_address_with_exactness(&policy(Keys::Free), &distinct, &hashes, &facet).unwrap();
+    assert!(address.exact);
+    assert_eq!(address.address.value, AddressValue::Joint(passes[&joint_key].digest));
 
     // The two children agree in names and in types: they are twins, the
     // names and types dimensions do not vary inside the class, nothing is
@@ -430,8 +425,7 @@ fn a_facet_that_needs_the_joint_pass_is_exact_when_the_joint_colouring_is_discre
     let passes = joint_passes(&policy(Keys::Free), &three, &hashes).unwrap();
     let names_types = &passes[&joint_key];
     assert!(!names_types.discrete, "nodes 1 and 2 agree in names and types");
-    let discrete: BTreeSet<String> = passes.iter().filter(|(_, pass)| pass.discrete).map(|(k, _)| k.clone()).collect();
-    assert!(!hashes.facet_exact_with_joint(&facet, &discrete));
+    assert!(!facet_address_with_exactness(&policy(Keys::Free), &three, &hashes, &facet).unwrap().exact);
 }
 
 // The address and its bit in one call.

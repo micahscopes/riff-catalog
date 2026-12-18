@@ -23,7 +23,7 @@
 //!
 //! The library also reports, for the whole graph, whether the colouring of the
 //! bare shape gives every node a colour of its own (`GraphHashes::shape_discrete`)
-//! and whether each facet address is exact (`GraphHashes::facet_exact`, with the
+//! and whether each facet address is exact (the `exact` bit of `Address`, with the
 //! bit of the joint pass where the address needs it). A graph with a discrete
 //! shape must have no collision: the corpus asserts that no address claimed
 //! exact is equal to the address of a graph with a different meaning, and that
@@ -265,19 +265,12 @@ fn hashes_of(g: &Graph) -> GraphHashes {
     digest_graph(&request, g).unwrap().hashes
 }
 
-/// The address of a graph at a facet, and whether the library says it is exact:
-/// the bits of the hashes, and for a facet that needs the joint pass the bit of
-/// that pass.
+/// The address of a graph at a facet, and whether the library says it is exact.
 fn address(g: &Graph, hashes: &GraphHashes, facet: &[Dimension]) -> (Digest, bool) {
     let policy = HashPolicy::new("oracle/1", Keys::Free).unwrap();
     let facet_ref = Facet::new(policy.policy_id(), facet.iter().copied()).unwrap();
-    let digest = facet_address(&policy, g, hashes, &facet_ref).unwrap().address_digest();
-    let exact = if hashes.needs_joint(&facet_ref) {
-        joint_pass(&policy, g, &facet_ref.dimensions).unwrap().discrete
-    } else {
-        hashes.facet_exact(&facet_ref)
-    };
-    (digest, exact)
+    let address = facet_address_with_exactness(&policy, g, hashes, &facet_ref).unwrap();
+    (address.address.address_digest(), address.exact)
 }
 
 /// Whether the library reports a tainted component at some dimension of the
@@ -363,8 +356,7 @@ struct Tally {
     /// graphs. The others are collisions the bit failed to flag.
     collisions_shape_symmetric: usize,
     /// Colliding checks on which the library claims exactness: the shape bit
-    /// of a graph, or `facet_exact` at the facet (with the joint pass where the
-    /// address needs it), is true. Every such collision is a defect.
+    /// of a graph, or the `exact` bit of the address at the facet, is true. Every such collision is a defect.
     claimed_exact: Vec<String>,
     /// Addresses of graphs at facets, grouped by facet and address, with what
     /// the exact canonicaliser says about the members of each group.
@@ -378,7 +370,7 @@ struct Class {
     forms: std::collections::BTreeSet<u64>,
     members: usize,
     /// Members whose graph has a symmetric shape (`shape_discrete` false), and
-    /// members whose address `facet_exact` does not claim.
+    /// members whose address the `exact` bit does not claim.
     shape_symmetric: usize,
     not_claimed: usize,
 }
@@ -738,7 +730,7 @@ fn collisions_outside_the_components_are_not_reported() {
 /// Every collision it finds must be covered by the report or lie on a graph
 /// whose skeleton has a cycle, which the report does not cover. Every
 /// collision must also lie on two graphs whose shape bit is false
-/// (`GraphHashes::shape_discrete`), and on no address that `facet_exact`
+/// (`GraphHashes::shape_discrete`), and on no address that the `exact` bit
 /// claims: a graph with a discrete shape has no collision (Lemma D of the
 /// design report). The summary prints how many checks and collisions have the
 /// bit false, and how many addresses the bits do not claim although no

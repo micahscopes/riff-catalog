@@ -632,3 +632,27 @@ fn flat_edge_role_swap_visible_outside_structure() {
         "swapping which edge carries which role between Names-distinct endpoints must move Names"
     );
 }
+
+/// `GraphHashes` holds a `NodeDigests` but serializes as one flat record, in
+/// the order its fields had before: the per-node fields first, then the
+/// whole-graph ones.
+#[test]
+fn graph_hashes_serialize_flat() {
+    let hashes = digests(&literal_graph("owner-a", 13), Keys::Free);
+    let json = serde_json::to_string(&hashes).unwrap();
+    let positions: Vec<usize> = [
+        "\"policy_id\":",
+        "\"nodes\":",
+        "\"components\":",
+        "\"component_edges\":",
+        "\"graph\":",
+        "\"shape\":",
+        "\"mixed_pairs\":",
+    ]
+    .iter()
+    .map(|key| json.find(key).unwrap_or_else(|| panic!("{key} missing")))
+    .collect();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{json}");
+    assert!(json.starts_with("{\"policy_id\":"), "{json}");
+    assert_eq!(serde_json::from_str::<riff_catalog_core::GraphHashes>(&json).unwrap(), hashes);
+}

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use riff_catalog_core::Digest;
@@ -8,6 +6,7 @@ use riff_catalog_core::meta::MetaRecord;
 use crate::CLAIMS_SCHEMA_VERSION;
 use crate::check::CheckTarget;
 use crate::claim::Witness;
+use crate::record_set::{Identified, RecordSet};
 use crate::scope::{Basis, Predicate, Scope, Verdict};
 use crate::subject::Subject;
 use crate::support::Evidence;
@@ -96,51 +95,27 @@ impl Link {
     }
 }
 
-/// Deduplicating set of links, keyed by link id. Holds no closure: reading a
-/// set never merges two subjects.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinkSet {
-    links: BTreeMap<Digest, Link>,
+impl Identified for Link {
+    fn record_id(&self) -> Digest {
+        self.link_id()
+    }
 }
 
+/// Deduplicating set of links, keyed by link id. Holds no closure: reading a
+/// set never merges two subjects.
+pub type LinkSet = RecordSet<Link>;
+
 impl LinkSet {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Returns false if an identical link (same id) was already present.
-    pub fn insert(&mut self, link: Link) -> bool {
-        self.links.insert(link.link_id(), link).is_none()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&Digest, &Link)> {
-        self.links.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.links.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.links.is_empty()
-    }
-
-    pub fn get(&self, link_id: &Digest) -> Option<&Link> {
-        self.links.get(link_id)
-    }
-
     /// Links whose left subject has this subject id (outgoing).
     pub fn from_subject(&self, subject_id: &Digest) -> Vec<(&Digest, &Link)> {
-        self.links
-            .iter()
+        self.iter()
             .filter(|(_, link)| link.left.subject_id() == *subject_id)
             .collect()
     }
 
     /// Links whose right subject has this subject id (incoming).
     pub fn to_subject(&self, subject_id: &Digest) -> Vec<(&Digest, &Link)> {
-        self.links
-            .iter()
+        self.iter()
             .filter(|(_, link)| link.right.subject_id() == *subject_id)
             .collect()
     }

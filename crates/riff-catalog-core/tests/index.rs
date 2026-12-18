@@ -1,4 +1,4 @@
-//! M5a gate: indexes group correctly, reject mismatches, and round-trip JSONL.
+//! M5a gate: facet indexes group correctly and round-trip JSONL.
 
 use riff_catalog_core::*;
 
@@ -32,36 +32,6 @@ fn result_for(owner: &str, value: u64, policy: &HashPolicy) -> DigestResult {
 
 fn anon_policy() -> HashPolicy {
     HashPolicy::new("test/1", Keys::Free).unwrap()
-}
-
-#[test]
-fn digest_index_groups_same_shapes() {
-    let policy = anon_policy();
-    let left = result_for("owner-a", 13, &policy);
-    let right = result_for("owner-b", 13, &policy);
-    let digest = *left.hashes.graph.get(Dimension::Structure).unwrap();
-
-    let index =
-        DigestIndex::from_results(policy.policy_id(), vec![left.clone(), right.clone()]).unwrap();
-    let lookup = index
-        .lookup(LookupRequest {
-            policy_id: policy.policy_id(),
-            dimension: Dimension::Structure,
-            digest,
-        })
-        .unwrap();
-    assert_eq!(lookup.graphs.len(), 2);
-}
-
-#[test]
-fn digest_index_rejects_policy_mismatch() {
-    let policy = anon_policy();
-    let other = HashPolicy::new("test/1", Keys::Bound).unwrap();
-    let result = result_for("owner-a", 13, &policy);
-    assert!(matches!(
-        DigestIndex::from_results(other.policy_id(), vec![result]),
-        Err(CatalogError::IndexPolicyMismatch { .. })
-    ));
 }
 
 #[test]

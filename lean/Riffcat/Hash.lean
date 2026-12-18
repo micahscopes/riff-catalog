@@ -161,8 +161,8 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
     (dimensions : List Dimension) : Except String GraphHashes := do
   policy.checkSupported
   unless g.graphKey == graphKey do
-    .error (strCat ["graph key mismatch: requested ", graphKey.canonicalKey, ", got ",
-      g.graphKey.canonicalKey])
+    .error (strCat ["graph key mismatch: requested ", hexOfBytes graphKey.canonicalKeyBytes,
+      ", got ", hexOfBytes g.graphKey.canonicalKeyBytes])
   g.validate
   let v := build g
   let n := v.len

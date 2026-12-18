@@ -249,6 +249,11 @@ end Json
 
 open Json
 
+/-- A canonical key's bytes as printable text. The library keeps keys as bytes
+only; the check program, which is not audited, reads them as UTF-8 for display
+and to compare with the vectors' text. -/
+private def keyText (b : ByteArray) : String := String.fromUTF8! b
+
 /-- Build an entity NodeKey (kind is uniformly "n" for ops other than node,
 which carry their own kind). -/
 private def mkEntity (kind owner loc : String) : NodeKey :=
@@ -311,7 +316,7 @@ def buildGraphFromOps (gk : GraphKey) (ops : Array Json.Value) : Graph := Id.run
       let key := mkEntity "n" owner loc
       -- append the field to the matching node
       nodes := nodes.map (fun nd =>
-        if nd.key.canonicalKey == key.canonicalKey then
+        if nd.key.canonicalKeyBytes == key.canonicalKeyBytes then
           { nd with fields := nd.fields ++ [{ dimension := dim, name := fname, value := val }] }
         else nd)
     | "child" =>
@@ -822,7 +827,7 @@ partial def main : IO UInt32 := do
                 let key := (ne.field "key").asStr!
                 let want := (ne.field "digest").asStr!
                 c ← check c s!"vector {name}/{label} node addresses {fname} {key.replace unitSep.toString " "}"
-                  (match got.find? (fun (k, _) => k.canonicalKey == key) with
+                  (match got.find? (fun (k, _) => k.canonicalKeyBytes == key.toUTF8) with
                    | none => some "missing"
                    | some (_, d) =>
                      if d.toHex == want then none else some s!"expected {want} got {d.toHex}")
@@ -835,7 +840,7 @@ partial def main : IO UInt32 := do
           for ne in expectedNodes do
             let key := (ne.field "key").asStr!
             let where_ := s!"vector {name}/{label} node {key.replace unitSep.toString " "}"
-            match gh.nodes.find? (fun (k, _) => k.canonicalKey == key) with
+            match gh.nodes.find? (fun (k, _) => k.canonicalKeyBytes == key.toUTF8) with
             | none => c ← check c s!"{where_}" (some "missing")
             | some (_, nh) =>
               c ← check c s!"{where_} local" (dimDigestsMismatch (ne.field "local").asArr! nh.localD)
@@ -864,7 +869,7 @@ partial def main : IO UInt32 := do
             | none => c ← check c where_ (some "missing")
             | some cc =>
               let want := ((ce.field "members").asArr!.map (·.asStr!)).qsort (fun a b => a < b)
-              let got := (cc.members.map (·.canonicalKey)).qsort (fun a b => a < b)
+              let got := (cc.members.map (fun m => keyText m.canonicalKeyBytes)).qsort (fun a b => a < b)
               c ← check c s!"{where_} members"
                 (if want == got then none else some s!"expected {want} got {got}")
               c ← check c s!"{where_} digests" (dimDigestsMismatch (ce.field "digests").asArr! cc.digests)
@@ -877,7 +882,7 @@ partial def main : IO UInt32 := do
               (ee.field "to").asInt!.toNat (ee.field "source").asStr! (ee.field "target").asStr!)
           let gotEdges := gh.componentEdges.map (fun e =>
             edgeLine e.role e.label e.ordinal.toNat e.fromComp e.toComp
-              e.source.canonicalKey e.target.canonicalKey)
+              (keyText e.source.canonicalKeyBytes) (keyText e.target.canonicalKeyBytes))
           let readable := fun (xs : Array String) => xs.map (·.replace unitSep.toString " ")
           c ← check c s!"vector {name}/{label} component edges"
             (if expectedEdges == gotEdges then none

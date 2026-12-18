@@ -8,6 +8,7 @@ use riff_catalog_core::meta::MetaRecord;
 use crate::CLAIMS_SCHEMA_VERSION;
 use crate::check::CheckTarget;
 use crate::claim::Witness;
+use crate::record_set::{Identified, RecordSet};
 use crate::scope::{Acceptance, Basis, Predicate, Scope, Verdict};
 use crate::subject::Subject;
 use crate::support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
@@ -90,35 +91,16 @@ impl Attestation {
     }
 }
 
-/// Deduplicating set of attestations, keyed by attestation id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttestationSet {
-    attestations: BTreeMap<Digest, Attestation>,
+impl Identified for Attestation {
+    fn record_id(&self) -> Digest {
+        self.attestation_id()
+    }
 }
 
+/// Deduplicating set of attestations, keyed by attestation id.
+pub type AttestationSet = RecordSet<Attestation>;
+
 impl AttestationSet {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn insert(&mut self, attestation: Attestation) -> bool {
-        self.attestations
-            .insert(attestation.attestation_id(), attestation)
-            .is_none()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (&Digest, &Attestation)> {
-        self.attestations.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.attestations.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.attestations.is_empty()
-    }
-
     /// What the attestations of one subject (`subject` is a subject id) say
     /// about a property, by the rule in [`support()`]. `exact` holds the
     /// subject ids of the address subjects the caller knows to be exact (see
@@ -132,8 +114,8 @@ impl AttestationSet {
         exact: &BTreeSet<Digest>,
     ) -> Support {
         support(
-            self.attestations
-                .values()
+            self.iter()
+                .map(|(_, attestation)| attestation)
                 .filter(|attestation| attestation.subject.subject_id() == *subject)
                 .map(|attestation| attestation.evidence(attestation.subject.is_exact_given(exact))),
             wanted,
@@ -171,7 +153,7 @@ impl AttestationSet {
             ..accept.clone()
         };
         let mut by_subject: BTreeMap<Digest, Vec<Evidence<'_>>> = BTreeMap::new();
-        for attestation in self.attestations.values() {
+        for (_, attestation) in self.iter() {
             by_subject
                 .entry(attestation.subject.subject_id())
                 .or_default()

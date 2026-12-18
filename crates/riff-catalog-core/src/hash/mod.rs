@@ -98,7 +98,7 @@ pub struct NodeHashes {
     pub tree: DimensionDigests,
     /// The digests of the component this node belongs to.
     pub component: Option<DimensionDigests>,
-    /// Position of the node's component in [`GraphHashes::components`].
+    /// Position of the node's component in [`NodeDigests::components`].
     /// Reporting only, never hashed.
     pub component_index: u32,
 }
@@ -195,7 +195,7 @@ fn node_is_exact(
 
 /// One edge of the condensation: a child link or a Dependency edge whose two
 /// ends lie in different components. Together with
-/// [`GraphHashes::components`] these edges are the condensation DAG.
+/// [`NodeDigests::components`] these edges are the condensation DAG.
 ///
 /// Every edge goes to a lower component index (`to < from`), so visiting the
 /// components in index order visits what a component reaches before the
@@ -243,13 +243,12 @@ pub struct ComponentEdge {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphHashes {
-    pub policy_id: PolicyId,
-    #[serde(with = "crate::serde_pairs")]
-    pub nodes: BTreeMap<NodeKey, NodeHashes>,
-    /// The strongly connected components of the child and dependency links.
-    pub components: Vec<ComponentHash>,
-    /// The edges between components: with `components`, the condensation DAG.
-    pub component_edges: Vec<ComponentEdge>,
+    /// The per-node part: `policy_id`, `nodes`, `components` and
+    /// `component_edges`, and the methods that read them. Those fields and
+    /// methods are reached through `GraphHashes` itself (it dereferences to
+    /// this), and serialize at the top level of a `GraphHashes`.
+    #[serde(flatten)]
+    pub digests: NodeDigests,
     pub graph: DimensionDigests,
     /// The bare shape: nodes and edges with no facts and no kinds.
     pub shape: Digest,
@@ -323,8 +322,9 @@ pub fn mask_needs_joint(mixed_pairs: u32, dimensions: &BTreeSet<Dimension>) -> b
 /// dimensions must be ones the graph computed. See [`GraphHashes::facet_exact`]
 /// for what the result means.
 ///
-/// This is the one place the decision is made; [`GraphHashes::facet_exact`] and
-/// the stored digest rows of the tool both go through it.
+/// This is the one place the decision is made; [`GraphHashes::facet_exact`],
+/// [`facet_address_with_exactness`] and the stored digest rows of the tool all go
+/// through it.
 pub fn facet_is_exact(
     mixed_pairs: u32,
     shape_discrete: bool,
@@ -359,33 +359,15 @@ pub fn dimensions_key(dimensions: &BTreeSet<Dimension>) -> String {
     dimensions.iter().map(|d| d.as_str()).collect::<Vec<_>>().join("+")
 }
 
+impl std::ops::Deref for GraphHashes {
+    type Target = NodeDigests;
+
+    fn deref(&self) -> &NodeDigests {
+        &self.digests
+    }
+}
+
 impl GraphHashes {
-    /// The component that holds a node, if the graph has the node.
-    pub fn component_of(&self, key: &NodeKey) -> Option<&ComponentHash> {
-        let node = self.nodes.get(key)?;
-        self.components.get(node.component_index as usize)
-    }
-
-    /// Whether equal digests of this node are guaranteed to mean equal reached
-    /// structure at `dimension`: the node's component is not in
-    /// [`ComponentHash::tainted`] for it. False for a node the graph does not
-    /// have and for a dimension that was not computed.
-    ///
-    /// This speaks of the per-node digests in [`GraphHashes::nodes`] and the
-    /// component digests. It says nothing about the whole-graph digests in
-    /// [`GraphHashes::graph`], which refine colours once more over every edge;
-    /// [`GraphHashes::graph_discrete`] and [`GraphHashes::facet_exact`] speak of
-    /// those. Reporting only: never hashed.
-    pub fn is_exact(&self, node: &NodeKey, dimension: Dimension) -> bool {
-        node_is_exact(&self.nodes, &self.components, node, dimension)
-    }
-
-    /// The components that are residual at some computed dimension, in
-    /// component order.
-    pub fn residual_components(&self) -> impl Iterator<Item = &ComponentHash> {
-        self.components.iter().filter(|component| !component.residual.is_empty())
-    }
-
     /// Whether this graph's address at `facet` needs the joint pass.
     pub fn needs_joint(&self, facet: &Facet) -> bool {
         mask_needs_joint(self.mixed_pairs, &facet.dimensions)
@@ -409,9 +391,11 @@ impl GraphHashes {
     /// dimension when that dimension is in
     /// [`graph_discrete`](Self::graph_discrete). It is false for a facet that
     /// needs the joint pass, because the joint digest is computed from the
-    /// graph and is not known here; [`facet_exact_with_joint`](Self::facet_exact_with_joint)
-    /// takes the bits that [`joint_passes`] reports. It is also false for a
-    /// facet of another policy and for a facet with a dimension that was not
+    /// graph and is not known here. A caller that has the graph gets the whole
+    /// answer, joint facets included, from [`facet_address_with_exactness`] or
+    /// [`graph_address_with_exactness`] as [`Address::exact`]. This method is
+    /// for a caller that has only the hashes, such as a record read back, and
+    /// treats false as "not claimed". It is also false for a facet of another policy and for a facet with a dimension that was not
     /// computed, which this graph says nothing about.
     ///
     /// Combining the digests of several dimensions is claimed exact only when
@@ -428,7 +412,7 @@ impl GraphHashes {
     /// [`facet_exact`](Self::facet_exact) with the joint passes of this graph:
     /// `joint_discrete` holds the [`dimensions_key`] of every joint digest
     /// whose [`JointDigest::discrete`] is true.
-    pub fn facet_exact_with_joint(&self, facet: &Facet, joint_discrete: &BTreeSet<String>) -> bool {
+    fn facet_exact_with_joint(&self, facet: &Facet, joint_discrete: &BTreeSet<String>) -> bool {
         facet.policy_id == self.policy_id
             && facet.dimensions.iter().all(|dimension| self.graph.get(*dimension).is_some())
             && facet_is_exact(
@@ -508,7 +492,7 @@ pub fn check_recipe(
 /// components and the edges between them, and nothing about the graph as a
 /// whole. This is what matching nodes of two graphs reads; it skips the
 /// whole-graph colour refinements, the bare-shape refinement and the mixed-pairs
-/// mask of [`GraphHashes`].
+/// mask of [`GraphHashes`], which holds one of these and dereferences to it.
 ///
 /// Every field equals the field of the same name in [`digest_graph`]'s result for
 /// the same request and graph.
@@ -530,12 +514,22 @@ impl NodeDigests {
         self.components.get(node.component_index as usize)
     }
 
-    /// As [`GraphHashes::is_exact`].
+    /// Whether equal digests of this node are guaranteed to mean equal reached
+    /// structure at `dimension`: the node's component is not in
+    /// [`ComponentHash::tainted`] for it. False for a node the graph does not
+    /// have and for a dimension that was not computed.
+    ///
+    /// This speaks of the per-node digests in [`NodeDigests::nodes`] and the
+    /// component digests. It says nothing about the whole-graph digests in
+    /// [`GraphHashes::graph`], which refine colours once more over every edge;
+    /// [`GraphHashes::graph_discrete`] and [`GraphHashes::facet_exact`] speak of
+    /// those. Reporting only: never hashed.
     pub fn is_exact(&self, node: &NodeKey, dimension: Dimension) -> bool {
         node_is_exact(&self.nodes, &self.components, node, dimension)
     }
 
-    /// As [`GraphHashes::residual_components`].
+    /// The components that are residual at some computed dimension, in
+    /// component order.
     pub fn residual_components(&self) -> impl Iterator<Item = &ComponentHash> {
         self.components.iter().filter(|component| !component.residual.is_empty())
     }
@@ -620,13 +614,7 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
     let FoldedNodes {
         view,
         final_digests,
-        digests:
-            NodeDigests {
-                policy_id,
-                nodes,
-                components,
-                component_edges,
-            },
+        digests,
     } = fold_nodes(request, graph)?;
 
     let policy = &request.policy;
@@ -656,10 +644,7 @@ pub fn digest_graph(request: &DigestRequest, graph: &Graph) -> Result<DigestResu
     Ok(DigestResult {
         request: request.clone(),
         hashes: GraphHashes {
-            policy_id,
-            nodes,
-            components,
-            component_edges,
+            digests,
             graph: graph_digests,
             shape,
             mixed_pairs,
@@ -704,15 +689,14 @@ pub fn facet_address(
     if facet.policy_id != hashes.policy_id || !hashes.needs_joint(facet) {
         return hashes.facet_address(facet);
     }
-    Ok(FacetAddress::joint(facet.clone(), joint_digest(policy, graph, &facet.dimensions)?))
+    Ok(FacetAddress::joint(facet.clone(), joint_pass(policy, graph, &facet.dimensions)?.digest))
 }
 
 /// [`facet_address`] with whether the address is exact (see [`Address`]), from
 /// the same bits a graph carries: the one decision is [`facet_is_exact`]. Where
 /// the facet needs the joint pass, the joint digest and whether its colouring is
-/// discrete come from the same [`joint_pass`] that gives the address, so the
-/// answer does not depend on the caller threading joint bits through
-/// [`GraphHashes::facet_exact_with_joint`].
+/// discrete come from the same joint pass that gives the address, so the
+/// caller does not thread joint bits through.
 pub fn facet_address_with_exactness(
     policy: &HashPolicy,
     graph: &Graph,
@@ -756,21 +740,6 @@ pub fn graph_address_with_exactness(
     facet_address_with_exactness(policy, graph, &hashes, facet)
 }
 
-/// The joint digest of every set of computed dimensions the mask flags, keyed
-/// by [`dimensions_key`]. Empty for a graph with no flagged pair, which is
-/// nearly every graph. Stored at ingest so that a facet query never needs the
-/// graph.
-pub fn joint_digests(
-    policy: &HashPolicy,
-    graph: &Graph,
-    hashes: &GraphHashes,
-) -> Result<BTreeMap<String, Digest>, CatalogError> {
-    Ok(joint_passes(policy, graph, hashes)?
-        .into_iter()
-        .map(|(key, pass)| (key, pass.digest))
-        .collect())
-}
-
 /// A joint digest and whether its colouring is discrete: whether the graph
 /// that keeps the facet's facts has a colour of its own for every node. When it
 /// does, equal joint digests mean isomorphic graphs once only the facet's facts
@@ -782,9 +751,12 @@ pub struct JointDigest {
     pub discrete: bool,
 }
 
-/// [`joint_digests`] with the exactness bit of each pass, keyed by
-/// [`dimensions_key`]. Feed the keys with a true bit to
-/// [`GraphHashes::facet_exact_with_joint`].
+/// The joint pass of every set of computed dimensions the mask flags, keyed by
+/// [`dimensions_key`]: the joint digest and the exactness bit of each. Empty for
+/// a graph with no flagged pair, which is nearly every graph. Stored at ingest
+/// so that a facet query never needs the graph. The facets whose key has a true bit are the ones whose
+/// address is exact through the joint pass; [`facet_address_with_exactness`]
+/// reads that for one facet, and a stored digest row keeps the keys.
 pub fn joint_passes(
     policy: &HashPolicy,
     graph: &Graph,
@@ -832,17 +804,9 @@ pub fn joint_graph(graph: &Graph, dimensions: &BTreeSet<Dimension>) -> Result<Gr
     Ok(joint)
 }
 
-/// The joint pass: hash [`joint_graph`] in the structure dimension.
-pub fn joint_digest(
-    policy: &HashPolicy,
-    graph: &Graph,
-    dimensions: &BTreeSet<Dimension>,
-) -> Result<Digest, CatalogError> {
-    Ok(joint_pass(policy, graph, dimensions)?.digest)
-}
-
-/// [`joint_digest`] with whether the colouring of the joint graph is discrete.
-pub fn joint_pass(
+/// The joint pass: hash [`joint_graph`] in the structure dimension, and say
+/// whether the colouring of the joint graph is discrete.
+fn joint_pass(
     policy: &HashPolicy,
     graph: &Graph,
     dimensions: &BTreeSet<Dimension>,
@@ -882,7 +846,7 @@ pub struct NodeAddress {
     /// The node's context-free digest at the facet.
     pub digest: Digest,
     /// Whether the node's component is exact at the facet, as
-    /// [`GraphHashes::is_exact`] says for one dimension.
+    /// [`NodeDigests::is_exact`] says for one dimension.
     pub exact: bool,
 }
 
@@ -922,7 +886,7 @@ pub struct NodeAddress {
 /// node reaches along child links and Dependency edges; the node's parents and
 /// edges of any other role are not part of it. When the bit is false, equal
 /// addresses mean only that colour refinement cannot tell the two fragments
-/// apart. As for [`GraphHashes::is_exact`], an address does not tell a reached
+/// apart. As for [`NodeDigests::is_exact`], an address does not tell a reached
 /// node that several parents share from separate identical copies of it.
 ///
 /// Fails when the facet is of another policy than `policy`, when it has no

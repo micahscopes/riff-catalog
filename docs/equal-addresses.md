@@ -31,7 +31,8 @@
   that dimension does. `facet_exact(facet)` answers for one facet: true means equal addresses mean the same graph
   after dropping everything outside the facet (isomorphic with free keys, equal with bound keys), and false means
   only that colour refinement cannot tell the graphs apart. With bound keys every address is exact. A facet whose
-  address needs the joint pass is exact when the colouring of the joint graph is discrete (`joint_passes`). A stored
+  address needs the joint pass is exact when the colouring of the joint graph is discrete (`joint_passes`); `facet_exact`
+  on the hashes alone does not know that and answers false for it, and `Address.exact` below is the whole answer. A stored
   digest row keeps the bits as `exactness`, and a row stored without them claims nothing. Nothing in it is hashed.
 - `graph_address_with_exactness(policy, graph, facet)` returns an `Address`: the facet address and its `exact` bit,
   decided in one place from the bits above, with the joint pass taken from the same graph where the facet needs it.

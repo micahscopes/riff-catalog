@@ -37,15 +37,13 @@ pub use hash::{
     ComponentEdge, ComponentHash, DigestRequest, DigestResult, DimensionDigests, GraphHashes,
     LinkRole, NodeDigests, NodeHashes, digest_graph, node_digests,
 };
-pub use index::{
-    DigestIndex, DigestIndexEntry, FacetIndex, FacetIndexEntry, LookupRequest, LookupResult,
-};
+pub use index::{FacetIndex, FacetIndexEntry};
 pub use key::{EntityKey, GraphKey, NodeKey};
 pub use hash::{ScopedDigest, ScopedDigests, ScopedNode, ScopedUnavailable, scoped_digests};
 pub use hash::{
     JointDigest, check_acyclic, check_recipe, dimensions_key, facet_address, facet_address_with_exactness,
     facet_is_exact, graph_address, graph_address_with_exactness,
-    NodeAddress, joint_digest, joint_digests, joint_graph, joint_node_digests, joint_pass, joint_passes,
+    NodeAddress, joint_graph, joint_node_digests, joint_passes,
     mask_needs_joint, node_addresses, pair_bit,
 };
 pub use policy::{HashPolicy, Keys, PolicyId};
