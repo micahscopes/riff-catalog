@@ -19,19 +19,20 @@ depends on the library, so the library can be audited without it (see "Auditing 
 The first run builds for a few minutes. A passing run ends with:
 
 ```
-lockstep: 1059 checks PASS, 0 FAIL
+lockstep: 1638 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
 ## What it checks
 
-- 12 small test graphs, each hashed with bound keys and with free keys.
+- 13 test graphs (12 small ones and one of 45 nodes), each hashed with bound keys and with free keys.
 - For each: the hash per dimension, the bare-shape hash, and the addresses of four facets.
 - For each node: its own-facts digest, the digest of everything it reaches, its component's digests, and
   its component's position; for each component, its members and digests; and the edges between
   components.
-- The Lean version of BLAKE3 against known values and against the Rust `blake3` crate.
+- The Lean version of BLAKE3 against known values and against the Rust `blake3` crate, on inputs of 0 to
+  16385 bytes (17 chunks).
 
 All of it must match the Rust output byte for byte. The Rust output is the file `golden/vectors.json`.
 
@@ -58,7 +59,8 @@ the layouts agree for every record.
 
 ## What it does not show
 
-- It is evidence about those 12 graphs, and the 13 claims records, only. They are small: at most five nodes.
+- It is evidence about those 13 graphs, and the 13 claims records, only. Twelve are small (at most five nodes);
+  one has 45 nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is
   regenerated, and then this check says whether Lean agrees with the new values:

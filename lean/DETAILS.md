@@ -66,38 +66,38 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 1059 checks PASS, 0 FAIL
+lockstep: 1638 checks PASS, 0 FAIL
 claims: 13 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-1059 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
+1638 is the count on this tree. It changes when the test graphs or the comparisons change. The claims line has
 its own count, so it does not move the lockstep one.
 
 ## What the check covers
 
-The test graphs are the 12 vectors in `golden/vectors.json`. Each is hashed under two policies
-(recipe `test/1`; keys `bound` and keys `free`), which gives 24 results.
+The test graphs are the 13 vectors in `golden/vectors.json`. Each is hashed under two policies
+(recipe `test/1`; keys `bound` and keys `free`), which gives 26 results.
 
 | Compared | Checks |
 | --- | --- |
-| BLAKE3 against the 8 values baked into `Hash/Blake3Test.lean` (one check for all 8) | 1 |
-| BLAKE3 against the Rust `blake3` crate, 8 input lengths | 8 |
+| BLAKE3 against the 15 values baked into `Hash/Blake3Test.lean` (one check for all 15) | 1 |
+| BLAKE3 against the Rust `blake3` crate, 15 input lengths | 15 |
 | policy ids | 2 |
-| `graph.full` digest, 5 dimensions x 24 results | 120 |
-| bare-shape digest | 24 |
-| `mixed_pairs` mask | 24 |
-| number of stored joint digests | 24 |
+| `graph.full` digest, 5 dimensions x 26 results | 130 |
+| bare-shape digest | 26 |
+| `mixed_pairs` mask | 26 |
+| number of stored joint digests | 26 |
 | each stored joint digest | 32 |
-| facets, 4 per result (96), 4 checks each | 384 |
-| number of nodes, 24 results | 24 |
-| per node: own-facts digests, reached-content digests, component digests (60 nodes x 3) | 180 |
-| per node: position of its component (60 nodes) | 60 |
-| number of components, 24 results | 24 |
-| per component: members, digests (52 components x 2) | 104 |
-| edges between components: the whole list, in order, 24 results | 24 |
-| every such edge goes to a lower component index, 24 results | 24 |
-| total | 1059 |
+| facets, 4 per result (104), 4 checks each | 416 |
+| number of nodes, 26 results | 26 |
+| per node: own-facts digests, reached-content digests, component digests (150 nodes x 3) | 450 |
+| per node: position of its component (150 nodes) | 150 |
+| number of components, 26 results | 26 |
+| per component: members, digests (130 components x 2) | 260 |
+| edges between components: the whole list, in order, 26 results | 26 |
+| every such edge goes to a lower component index, 26 results | 26 |
+| total | 1638 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
@@ -112,8 +112,18 @@ ordinal, constants 1, 2 versus 2, 1); `dep_cycle` and `symmetric_scc_with_tail` 
 each); `mixed_values` (text, negative
 `i64` and bytes values, an `origin` edge, which `graph.full` leaves out, and a `call` edge);
 `joint_pairs_a`, `joint_pairs_b` and `joint_three_way` (children that the bare shape cannot tell
-apart, differing in names and types, or in kind, names and a constant). `u64` and `bool` values
-occur in `single_node`.
+apart, differing in names and types, or in kind, names and a constant); `large_mixed`, below.
+`u64` and `bool` values occur in `single_node`.
+
+`large_mixed` has 45 nodes, 38 child edges and 25 other edges, built by `large_mixed_ops()` in the Rust test. It
+holds a chain of 12 nodes, each the only child of the one before; a `call` node with 10 children under distinct
+ordinals; fields in all five dimensions, including the structure dimension; a node with a 3300-byte `bytes` field
+and an 1100-character text field, whose records are about 3.4 KB (the largest record of the graph, a whole-graph
+colour record, is about 7.4 KB); two cycles of `dependency` edges (3 and 5 nodes, the second with a chord), with
+edges from the chain, the fan and the first cycle into the others (one repeated), which gives 39 components and
+43 edges between them; two cycles of `reference` edges (3 and 4 nodes), which components ignore; one `call`, one
+`data` and one `origin` edge; and structurally identical sibling subtrees (three under distinct ordinals, two
+under one label and ordinal). Its mask is 0 under both keys modes.
 
 Under free keys the last three graphs have masks 32, 32 and 19. The `full` and `names_types`
 facets (first two) and the `full` and `names_blind` facets (third) are answered by the joint digest.
@@ -255,8 +265,8 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
 - `Scc.lean` is the iterative Tarjan of the Rust code. The fold relies on its emission order:
   every component a component reaches is emitted before it. The edges between components expose this:
   each goes to a lower component index.
-- `Hash/Blake3.lean` is unkeyed 32-byte BLAKE3 only. `Hash/Blake3Test.lean` holds the 8 baked
-  values (input lengths 0, 1, 64, 1023, 1024, 1025, 2048, 2049).
+- `Hash/Blake3.lean` is unkeyed 32-byte BLAKE3 only. `Hash/Blake3Test.lean` holds the 15 baked
+  values (input lengths 0, 1, 64, 1023, 1024, 1025, 2048, 2049, 3072, 3073, 4096, 4097, 5121, 8193, 16385).
 - `check/Main.lean` is the check program and contains its own small JSON reader. It lives in its own package so
   that the library alone can be audited.
 - `Claims.lean` ports the identity of a record, not the record's other behavior: the gate, the closure, the
@@ -301,11 +311,11 @@ shrink accordingly. A passing run prints a `check_axioms: PASS` line and exits w
   `crates/riff-catalog-core/tests/lean_vectors.rs`: `cargo test` fails when the engine's digests on
   these graphs no longer match the committed file, and the file is brought up to date only by
   regenerating it and running `lake exe check`.
-- The test graphs are small: at most 5 nodes, and cycles only of length 2. None has a field in the
-  structure dimension (only node kinds). They use one recipe name, node keys of the `entity` kind
-  only (not `derived`), edge roles `reference`, `dependency`, `call` and `origin` only (not
-  `graph`, `control`, `data`), and always request all five dimensions.
-- The BLAKE3 known-answer inputs end at 2049 bytes (three chunks).
+- Twelve of the 13 test graphs are small: at most 5 nodes, and cycles only of length 2. Only
+  `large_mixed` (45 nodes, cycles of 3 and 5 nodes, a field in the structure dimension) is larger. The graphs
+  use one recipe name, node keys of the `entity` kind only (not `derived`), edge roles `reference`,
+  `dependency`, `call`, `data` and `origin` only (not `graph`, `control`), and always request all five dimensions.
+- The BLAKE3 known-answer inputs end at 16385 bytes (17 chunks). Nothing longer is compared.
 - The Lean code uses lists and linear scans: `refineAndDigest` in `Riffcat/Hash/GraphDigest.lean`
-  filters the whole edge list for each node in each round. Only the small test graphs are run.
+  filters the whole edge list for each node in each round. Only the test graphs above, the largest of 45 nodes, are run.
 - Nothing proves that the Lean functions have the properties in the laws file (see Laws).

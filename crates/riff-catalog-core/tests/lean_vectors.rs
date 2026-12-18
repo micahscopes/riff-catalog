@@ -385,6 +385,156 @@ fn edge(so: &str, sl: &str, label: &str, to: &str, tl: &str, role: EdgeRole) -> 
     }
 }
 
+/// `n` deterministic bytes from a small linear congruential generator.
+fn lcg_bytes(seed: u32, n: usize) -> Vec<u8> {
+    let mut state = seed;
+    (0..n)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+/// The build operations of the large test graph (45 nodes), which combines what
+/// the small graphs show one at a time:
+/// - a chain of 12 `block` nodes, each the only child of the one before;
+/// - a `call` node with 10 ordered children, added in a shuffled order;
+/// - fields in all five dimensions, among them a 3300-byte `bytes` field and an
+///   1100-character text field on one node, so that the records of that node
+///   span several 1024-byte BLAKE3 chunks (the graph-wide records span more);
+/// - two cycles of `dependency` edges (3 and 5 nodes, the second with a chord),
+///   edges from the chain, the fan and the first cycle into the others, and two
+///   cycles of `reference` edges (3 and 4 nodes) that the components ignore;
+/// - structurally identical sibling subtrees: three under distinct ordinals, and
+///   two under the same label and ordinal, which free keys cannot tell apart.
+fn large_mixed_ops() -> Vec<Op> {
+    use Dimension::*;
+    let o = "demo";
+    let mut ops = vec![
+        node("n", o, "root", "module"),
+        ftext(o, "root", Names, "name", "large"),
+    ];
+
+    // The chain.
+    const DEPTH: usize = 12;
+    for i in 0..DEPTH {
+        let id = format!("c{i}");
+        ops.push(node("n", o, &id, "block"));
+        ops.push(ftext(o, &id, Names, "name", &format!("block{i}")));
+        ops.push(fu64(o, &id, Structure, "depth", i as u64));
+        if i % 3 == 0 {
+            ops.push(fu64(o, &id, Constants, "slot", (i * i) as u64));
+        }
+        if i == 0 {
+            ops.push(child(o, "root", "body", 0, o, &id));
+        } else {
+            ops.push(child(o, &format!("c{}", i - 1), "next", 0, o, &id));
+        }
+    }
+
+    // The fan: ten ordered children, attached in a shuffled order.
+    ops.push(node("n", o, "fan", "call"));
+    ops.push(child(o, "root", "call", 1, o, "fan"));
+    let types = ["u8", "u16", "i64"];
+    for k in 0..10usize {
+        let id = format!("f{k}");
+        ops.push(node("n", o, &id, "lit"));
+        let v = if k % 2 == 0 {
+            1000 * k as i64
+        } else {
+            -7919 * k as i64
+        };
+        ops.push(fi64(o, &id, Constants, "v", v));
+        ops.push(ftext(o, &id, Types, "t", types[k % 3]));
+    }
+    ops.push(fbool(o, "f4", TraceEvents, "hot", true));
+    ops.push(ftext(o, "f7", Names, "name", "na\u{ef}ve"));
+    for k in 0..10usize {
+        let slot = (k * 7) % 10;
+        ops.push(child(o, "fan", "arg", slot as u32, o, &format!("f{slot}")));
+    }
+
+    // Identical sibling subtrees: three under distinct ordinals, then two under
+    // one label and ordinal.
+    let twin = |ops: &mut Vec<Op>, parent: &str, id: &str, ordinal: u32| {
+        let inner = format!("{id}i");
+        ops.push(node("n", o, id, "wrap"));
+        ops.push(node("n", o, &inner, "leaf"));
+        for n in [id, inner.as_str()] {
+            ops.push(ftext(o, n, Names, "name", "same"));
+            ops.push(ftext(o, n, Types, "t", "u32"));
+        }
+        ops.push(fu64(o, &inner, Constants, "k", 7));
+        ops.push(child(o, parent, "item", ordinal, o, id));
+        ops.push(child(o, id, "inner", 0, o, &inner));
+    };
+    ops.push(node("n", o, "twins", "pair"));
+    ops.push(child(o, "root", "twins", 2, o, "twins"));
+    for s in 0..3u32 {
+        twin(&mut ops, "twins", &format!("s{s}"), s);
+    }
+    ops.push(node("n", o, "twins2", "pair"));
+    ops.push(child(o, "root", "twins2", 3, o, "twins2"));
+    for s in 0..2u32 {
+        twin(&mut ops, "twins2", &format!("u{s}"), 0);
+    }
+
+    // A node whose records cross chunk boundaries.
+    let doc = "riffcat record text. "
+        .chars()
+        .cycle()
+        .take(1100)
+        .collect::<String>();
+    ops.push(node("n", o, "blob", "data"));
+    ops.push(child(o, "root", "blob", 4, o, "blob"));
+    ops.push(fbytes(o, "blob", Constants, "payload", lcg_bytes(1, 3300)));
+    ops.push(ftext(o, "blob", Names, "doc", &doc));
+    ops.push(fu64(o, "blob", Structure, "size", 3300));
+
+    // Two cycles of dependency edges, 3 and 5 nodes.
+    for (prefix, size) in [("a", 3usize), ("b", 5)] {
+        for i in 0..size {
+            let id = format!("{prefix}{i}");
+            ops.push(node("n", o, &id, "fn"));
+            ops.push(ftext(o, &id, Names, "name", &format!("f{prefix}{i}")));
+        }
+        for i in 0..size {
+            let (from, to) = (
+                format!("{prefix}{i}"),
+                format!("{prefix}{}", (i + 1) % size),
+            );
+            ops.push(edge(o, &from, "calls", o, &to, EdgeRole::Dependency));
+        }
+    }
+    ops.push(edge(o, "b0", "chord", o, "b2", EdgeRole::Dependency));
+    ops.push(child(o, "root", "cycle_a", 5, o, "a0"));
+    ops.push(child(o, "root", "cycle_b", 6, o, "b0"));
+
+    // Edges between components: the first cycle into the second (one edge
+    // twice), the chain and the fan into the cycles.
+    ops.push(edge(o, "a0", "uses", o, "b0", EdgeRole::Dependency));
+    ops.push(edge(o, "a2", "uses", o, "b4", EdgeRole::Dependency));
+    ops.push(edge(o, "a2", "uses", o, "b4", EdgeRole::Dependency));
+    ops.push(edge(o, "c11", "tail", o, "a0", EdgeRole::Dependency));
+    ops.push(edge(o, "f3", "uses", o, "b1", EdgeRole::Dependency));
+
+    // Cycles of reference edges: 3 nodes in the fan, 4 along the chain.
+    for (from, to) in [("f0", "f1"), ("f1", "f2"), ("f2", "f0")] {
+        ops.push(edge(o, from, "next", o, to, EdgeRole::Reference));
+    }
+    for (from, to) in [("c2", "c5"), ("c5", "c8"), ("c8", "c11"), ("c11", "c2")] {
+        ops.push(edge(o, from, "loop", o, to, EdgeRole::Reference));
+    }
+
+    // One edge of each remaining kind that graph.full keeps or skips.
+    ops.push(edge(o, "a1", "invokes", o, "fan", EdgeRole::Call));
+    ops.push(edge(o, "blob", "feeds", o, "f0", EdgeRole::Data));
+    ops.push(edge(o, "s0i", "from", o, "root", EdgeRole::Origin));
+    ops.push(edge(o, "s1i", "see", o, "a2", EdgeRole::Reference));
+    ops
+}
+
 /// The corpus. Deliberately includes the adversarial shapes the SCHEMA_VERSION
 /// 2 bump fixed plus the standard small cases.
 fn corpus() -> Vec<Vector> {
@@ -592,6 +742,15 @@ fn corpus() -> Vec<Vector> {
                 child(o, "p", "arg", 0, o, "b"),
             ],
         },
+        // 9. a larger graph: a deep chain, a node with many ordered children,
+        //    fields in every dimension (one record over 3 KB), cycles of
+        //    dependency and of reference edges, edges between components and
+        //    identical sibling subtrees. See `large_mixed_ops`.
+        Vector {
+            name: "large_mixed",
+            graph_key: ("test.unit", "g", "unit:0", "unit"),
+            ops: large_mixed_ops(),
+        },
     ]
 }
 
@@ -615,13 +774,15 @@ fn try_digests(policy: &HashPolicy, gk: &GraphKey, g: &Graph) -> Option<Vec<(Dim
 /// BLAKE3 known-answer cross-check: hash the standard reference inputs with the
 /// shipping `blake3` crate so the Lean pure-BLAKE3 is pinned to the same lib.
 fn blake3_kats() -> Vec<(usize, String)> {
-    [0usize, 1, 64, 1023, 1024, 1025, 2048, 2049]
-        .into_iter()
-        .map(|n| {
-            let input: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
-            (n, blake3::hash(&input).to_hex().to_string())
-        })
-        .collect()
+    [
+        0usize, 1, 64, 1023, 1024, 1025, 2048, 2049, 3072, 3073, 4096, 4097, 5121, 8193, 16385,
+    ]
+    .into_iter()
+    .map(|n| {
+        let input: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+        (n, blake3::hash(&input).to_hex().to_string())
+    })
+    .collect()
 }
 
 fn build_graph(v: &Vector) -> (GraphKey, Graph) {
@@ -824,6 +985,48 @@ fn dump_lean_vectors() {
     let (json, count) = render_vectors();
     std::fs::write(VECTORS_PATH, json).expect("write vectors.json");
     eprintln!("wrote {} vectors to {}", count, VECTORS_PATH);
+}
+
+/// Every test graph is valid under both policies, so that the file holds a
+/// result for each pair and the Lean check compares all of them. A graph the
+/// engine refuses would silently drop out of the file.
+#[test]
+fn every_corpus_graph_hashes_under_both_policies() {
+    for v in corpus() {
+        let (gk, g) = build_graph(&v);
+        for (label, p) in policies() {
+            assert!(
+                try_digests(&p, &gk, &g).is_some(),
+                "{} does not hash under the {} policy",
+                v.name,
+                label
+            );
+        }
+    }
+}
+
+/// The large graph has at least 40 nodes and a field longer than three BLAKE3
+/// chunks.
+#[test]
+fn the_large_graph_is_large() {
+    let large = corpus()
+        .into_iter()
+        .find(|v| v.name == "large_mixed")
+        .expect("large_mixed");
+    let (_, g) = build_graph(&large);
+    assert!(g.nodes.len() >= 40, "{} nodes", g.nodes.len());
+    let longest = g
+        .nodes
+        .values()
+        .flat_map(|n| n.fields.iter())
+        .map(|f| match &f.value {
+            riff_catalog_core::Value::Bytes(b) => b.len(),
+            riff_catalog_core::Value::Text(t) => t.len(),
+            _ => 0,
+        })
+        .max()
+        .unwrap();
+    assert!(longest > 3072, "longest field {longest} bytes");
 }
 
 /// The Lean check compares Lean with the committed file, not with the engine.
