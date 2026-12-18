@@ -17,6 +17,8 @@ small); `colorOf` mirrors the `&color[&id]` lookups, which only fail on a logic
 bug in Rust.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Schema
 import Riffcat.Policy
 import Riffcat.Encode
@@ -40,13 +42,13 @@ deriving Inhabited
 abbrev ColorMap := List (UInt32 × Digest)
 
 def ColorMap.get (m : ColorMap) (id : UInt32) : Digest :=
-  match m.find? (fun (k, _) => k == id) with
+  match m.find? (fun (k, _) => decide (k = id)) with
   | some (_, d) => d
   | none => ⟨ByteArray.empty⟩
 
-/-- Number of distinct colors (distinct digests by hex). -/
+/-- Number of distinct colors (distinct digests). -/
 private def distinctCount (m : ColorMap) : Nat :=
-  (m.map (fun (_, d) => d.toHex)).eraseDups.length
+  countDistinct (m.map (fun (_, d) => d.bytes))
 
 /-- The edge record fed into a WL signature: role, label, ordinal, neighbor
 color. -/
@@ -61,59 +63,56 @@ private def edgeRecord (edge : InternalEdge) (neighborColor : Digest) : ByteArra
 plus sorted out/in edge records. -/
 private def refineRound (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (color : ColorMap)
-    : Except String ColorMap := do
-  let mut next : ColorMap := []
-  for member in members do
-    let mut outRecords : List ByteArray := []
-    let mut inRecords : List ByteArray := []
-    for edge in internal do
-      if edge.src == member then
-        outRecords := outRecords ++ [edgeRecord edge (color.get edge.dst)]
-      if edge.dst == member then
-        inRecords := inRecords ++ [edgeRecord edge (color.get edge.src)]
+    : Except String ColorMap :=
+  members.foldlM (fun (next : ColorMap) member => do
+    let outRecords : List ByteArray :=
+      (internal.filter (fun edge => decide (edge.src = member))).toList.map
+        (fun edge => edgeRecord edge (color.get edge.dst))
+    let inRecords : List ByteArray :=
+      (internal.filter (fun edge => decide (edge.dst = member))).toList.map
+        (fun edge => edgeRecord edge (color.get edge.src))
     let dig ← digestRecord policy dimension "wl.signature" fun b =>
       let b := pushDigest b (color.get member)
       let b := pushSortedRecords b outRecords
       pushSortedRecords b inRecords
-    next := next ++ [(member, dig)]
-  return next
+    return next ++ [(member, dig)]) []
 
 /-- Refine colors to a fixpoint (round cap |members|). -/
 def refine (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (init : ColorMap)
-    : Except String ColorMap := do
-  let rec loop (color : ColorMap) (classes : Nat) (fuel : Nat) : Except String ColorMap := do
+    : Except String ColorMap :=
+  let rec loop (color : ColorMap) (classes : Nat) (fuel : Nat) : Except String ColorMap :=
     match fuel with
-    | 0 => return color
+    | 0 => .ok color
     | fuel + 1 =>
-      let next ← refineRound policy dimension members internal color
-      let nextClasses := distinctCount next
-      if nextClasses == classes then
-        return next
-      else
-        loop next nextClasses fuel
+      match refineRound policy dimension members internal color with
+      | .error e => .error e
+      | .ok next =>
+        let nextClasses := distinctCount next
+        if nextClasses == classes then
+          .ok next
+        else
+          loop next nextClasses fuel
   loop init (distinctCount init) members.size
 
 /-- Digest of one component: member count, the sorted multiset of final colors
 (duplicates kept), and the byte-sorted quotient edge multiset over colors. -/
 def componentDigest (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (color : ColorMap)
-    : Except String Digest := do
-  let colors := (members.map (fun m => color.get m)).qsort (fun a b => byteLt a.bytes b.bytes)
+    : Except String Digest :=
+  let colors := sortArray (fun a b => bytesLt a.bytes b.bytes)
+    (amap (fun m => color.get m) members)
   digestRecord policy dimension "wl.component" fun b =>
-    Id.run do
-      let mut b := pushU32 b (UInt32.ofNat members.size)
-      for d in colors do
-        b := pushDigest b d
-      let records : List ByteArray := (internal.map (fun edge =>
-        let r := empty
-        let r := pushStr r edge.role
-        let r := pushStr r edge.label
-        let r := pushU32 r edge.ordinal
-        let r := pushDigest r (color.get edge.src)
-        pushDigest r (color.get edge.dst))).toList
-      b := pushSortedRecords b records
-      return b
+    let b := pushU32 b (UInt32.ofNat members.size)
+    let b := colors.foldl (fun b d => pushDigest b d) b
+    let records : List ByteArray := internal.toList.map (fun edge =>
+      let r := empty
+      let r := pushStr r edge.role
+      let r := pushStr r edge.label
+      let r := pushU32 r edge.ordinal
+      let r := pushDigest r (color.get edge.src)
+      pushDigest r (color.get edge.dst))
+    pushSortedRecords b records
 
 end Hash
 end Riffcat

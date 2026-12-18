@@ -103,8 +103,8 @@ lake build
 lake env lean --run scripts/check_axioms.lean
 ```
 
-It prints one `FAIL:` line per finding and exits with status 1 if there is any. The library does not pass yet:
-the report lists what later work removes. An optional argument names a different root module; the default is
+It prints one `FAIL:` line per finding and exits with status 1 if there is any. The library passes, and the run
+prints a `check_axioms: PASS` line. An optional argument names a different root module; the default is
 `Riffcat`.
 
 ## More

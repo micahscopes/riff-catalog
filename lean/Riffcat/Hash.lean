@@ -23,6 +23,8 @@ case and what the golden vectors use). The Rust `DigestRequest` carries a
 reproduces.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Hash.View
 import Riffcat.Hash.Types
 import Riffcat.Hash.Local
@@ -61,32 +63,45 @@ structure GraphHashes where
   mixedPairs : UInt32
 deriving Inhabited
 
+/-- The position of the bit for a pair of distinct dimensions in
+`GraphHashes.mixedPairs`. -/
+private def pairShift (i j : Nat) : Nat :=
+  let n := Dimension.all.length
+  let before : Nat := (List.range i).foldl (fun acc k => acc + (n - 1 - k)) 0
+  before + (j - i - 1)
+
 /-- The bit for a pair of distinct dimensions in `GraphHashes.mixedPairs`; no
 bit for a dimension paired with itself.
 Mirrors `pair_bit`: pairs are numbered in the order (0,1), (0,2), ..., (0,n-1),
 (1,2), ... by position in the closed dimension set. -/
 def pairBit (a b : Dimension) : UInt32 :=
   if a.ord == b.ord then 0 else
-  let (i, j) := if a.ord < b.ord then (a.ord, b.ord) else (b.ord, a.ord)
-  let n := Dimension.all.length
-  let before : Nat := (List.range i).foldl (fun acc k => acc + (n - 1 - k)) 0
-  (1 : UInt32) <<< UInt32.ofNat (before + (j - i - 1))
+  if a.ord < b.ord then UInt32.ofNat (2 ^ pairShift a.ord b.ord)
+  else UInt32.ofNat (2 ^ pairShift b.ord a.ord)
+
+/-- Whether the single bit `bit` (a power of two, or 0 for none) is set in
+`mask`. The masks are small, so bits are read with `/` and `%`. -/
+private def maskHas (mask bit : UInt32) : Bool :=
+  decide (mask.toNat / bit.toNat % 2 = 1)
+
+/-- Set the single bit `bit` in `mask`. -/
+private def maskAdd (mask bit : UInt32) : UInt32 :=
+  if maskHas mask bit then mask else mask + bit
 
 /-- Whether a mixed-pairs mask flags a pair inside this set of dimensions
 (given in canonical order). Mirrors `mask_needs_joint`. -/
 def maskNeedsJoint (mixedPairs : UInt32) (dimensions : List Dimension) : Bool :=
-  Id.run do
-    let dims := dimensions.toArray
-    for i in [0:dims.size] do
-      for j in [i+1:dims.size] do
-        if (mixedPairs &&& pairBit dims[i]! dims[j]!) != 0 then
-          return true
-    return false
+  let dims := dimensions.toArray
+  (List.range dims.size).any (fun i =>
+    (List.range dims.size).any (fun j =>
+      decide (i < j) && maskHas mixedPairs (pairBit dims[i]! dims[j]!)))
 
 /-- A stable text key for a set of dimensions: their names joined by `+`, in the
 fixed dimension order. Mirrors `dimensions_key`. -/
 def dimensionsKey (dimensions : List Dimension) : String :=
-  String.intercalate "+" (dimensions.map (·.asStr))
+  match dimensions with
+  | [] => ""
+  | d :: ds => strCat (d.asStr :: ds.foldr (fun e rest => "+" :: e.asStr :: rest) [])
 
 /-- For every group of nodes the bare shape cannot tell apart, which dimensions
 vary inside it; every pair of dimensions that vary inside one group is
@@ -94,26 +109,23 @@ recorded. Mirrors `mixed_pairs`. `colours` holds the final colour of every node
 per computed dimension, in dimension order. -/
 def mixedPairs (shapeColours : Array Digest) (colours : List (Dimension × Array Digest))
     : UInt32 :=
-  Id.run do
-    -- group node ids by shape colour
-    let mut keys : Array String := #[]
-    let mut groups : Array (Array Nat) := #[]
-    for id in [0:shapeColours.size] do
-      let hex := shapeColours[id]!.toHex
-      match keys.findIdx? (fun k => k == hex) with
-      | some k => groups := groups.modify k (fun members => members.push id)
-      | none =>
-        keys := keys.push hex
-        groups := groups.push #[id]
-    let mut mask : UInt32 := 0
-    for members in groups do
-      if members.size > 1 then
-        let varying : Array Dimension :=
-          (colours.filter (fun (_, c) => members.any (fun m => c[m]! != c[members[0]!]!))).toArray.map (·.1)
-        for i in [0:varying.size] do
-          for j in [i+1:varying.size] do
-            mask := mask ||| pairBit varying[i]! varying[j]!
-    return mask
+  -- group node ids by shape colour, groups in order of first appearance
+  let groups : Array (ByteArray × Array Nat) :=
+    (List.range shapeColours.size).foldl (fun groups id =>
+      let key := shapeColours[id]!.bytes
+      match (List.range groups.size).find? (fun k => groups[k]!.1 == key) with
+      | some k => groups.modify k (fun (key, members) => (key, members.push id))
+      | none => groups.push (key, #[id])) #[]
+  groups.foldl (fun mask (_, members) =>
+    if members.size > 1 then
+      let varying : Array Dimension :=
+        ((colours.filter (fun (_, c) =>
+          members.toList.any (fun m => !(c[m]! == c[members[0]!]!)))).map (·.1)).toArray
+      (List.range varying.size).foldl (fun mask i =>
+        (List.range varying.size).foldl (fun mask j =>
+          if decide (i < j) then maskAdd mask (pairBit varying[i]! varying[j]!) else mask)
+          mask) mask
+    else mask) 0
 
 /-- Compute per-dimension digests for a graph under a policy and dimension set
 (canonical order). -/
@@ -121,36 +133,36 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
     (dimensions : List Dimension) : Except String GraphHashes := do
   policy.checkSupported
   unless g.graphKey == graphKey do
-    .error s!"graph key mismatch: requested {graphKey.canonicalKey}, got {g.graphKey.canonicalKey}"
+    .error (strCat ["graph key mismatch: requested ", graphKey.canonicalKey, ", got ",
+      g.graphKey.canonicalKey])
   g.validate
   let v := build g
   let n := v.len
   -- local digests per node
-  let mut localDigs : Array DimDigests := #[]
-  for id in [0:n] do
-    localDigs := localDigs.push (← localNodeDigests policy (v.node id) dimensions)
+  let localDigs ← (List.range n).foldlM (fun (localDigs : Array DimDigests) id => do
+    return localDigs.push (← localNodeDigests policy (v.node id) dimensions)) #[]
   -- one fold for every graph
   let { nodes := finalDigests, components, componentEdges, componentOf } ←
     condensedDigests policy v dimensions localDigs
   -- graph.full per dimension
-  let mut graphDigests : DimDigests := []
-  let mut colours : List (Dimension × Array Digest) := []
-  for dimension in dimensions do
-    let (dig, finalColours) ← graphDigestForDimension policy g v finalDigests dimension
-    graphDigests := graphDigests ++ [(dimension, dig)]
-    colours := colours ++ [(dimension, finalColours)]
+  let (graphDigests, colours) ←
+    dimensions.foldlM (fun (st : DimDigests × List (Dimension × Array Digest)) dimension => do
+      let (graphDigests, colours) := st
+      let (dig, finalColours) ← graphDigestForDimension policy g v finalDigests dimension
+      return (graphDigests ++ [(dimension, dig)], colours ++ [(dimension, finalColours)]))
+      ([], [])
   -- the bare shape, and which dimensions vary inside shape-equal groups
   let (shape, shapeColours) ← shapeDigest policy g v
   let mixed := mixedPairs shapeColours colours
   -- per-node bundles
-  let mut nodes : List (NodeKey × NodeHashes) := []
-  for id in [0:n] do
-    let ci := componentOf[id]!
-    nodes := nodes ++ [(v.key id, {
-      localD := localDigs[id]!
-      tree := finalDigests[id]!
-      component := some components[ci]!.digests
-      componentIndex := ci })]
+  let nodes : List (NodeKey × NodeHashes) :=
+    (List.range n).foldl (fun nodes id =>
+      let ci := componentOf[id]!
+      nodes ++ [(v.key id, {
+        localD := localDigs[id]!
+        tree := finalDigests[id]!
+        component := some components[ci]!.digests
+        componentIndex := ci })]) []
   return {
     policyId := policy.policyId
     nodes := nodes
@@ -174,7 +186,7 @@ def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
     let fields : List Field :=
       (node.fields.filter (fun f => dimensions.contains f.dimension)).map (fun f =>
         { dimension := Dimension.structure_
-          name := ⟨s!"{f.dimension.asStr}/{f.name.asStr}"⟩
+          name := ⟨strCat [f.dimension.asStr, "/", f.name.asStr]⟩
           value := f.value })
     { key := node.key, kind := kind, fields := fields })
   let joint : Graph :=
@@ -189,17 +201,22 @@ def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
 a graph with no flagged pair. Mirrors `joint_digests`. -/
 def jointDigests (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
     : Except String (List (String × Digest)) := do
-  if hashes.mixedPairs == 0 then
+  if decide (hashes.mixedPairs = 0) then
     return []
-  let computed : List Dimension := hashes.graph.map (·.1)
-  let mut out : Array (String × Digest) := #[]
-  for subset in [1:2 ^ computed.length] do
-    let dimensions : List Dimension :=
-      ((List.range computed.length).filter (fun i => ((subset >>> i) &&& 1) == 1)).map
-        (fun i => computed[i]!)
-    if dimensions.length > 1 && maskNeedsJoint hashes.mixedPairs dimensions then
-      out := out.push (dimensionsKey dimensions, ← jointDigest policy g dimensions)
-  return (out.qsort (fun a b => a.1 < b.1)).toList
+  let computed : Array Dimension := (hashes.graph.map (·.1)).toArray
+  -- every non-empty subset of the computed dimensions, as a number whose bit `i`
+  -- (in the sense of `/ 2 ^ i % 2`) says whether dimension `i` is in it
+  let out ← (List.range (2 ^ computed.size - 1)).foldlM
+    (fun (out : Array (String × Digest)) k => do
+      let subset := k + 1
+      let dimensions : List Dimension :=
+        ((List.range computed.size).filter (fun i => decide (subset / 2 ^ i % 2 = 1))).map
+          (fun i => computed[i]!)
+      if decide (dimensions.length > 1) && maskNeedsJoint hashes.mixedPairs dimensions then
+        return out.push (dimensionsKey dimensions, ← jointDigest policy g dimensions)
+      else
+        return out) #[]
+  return (sortArray (fun a b => bytesLt a.1.toUTF8 b.1.toUTF8) out).toList
 
 end Hash
 end Riffcat

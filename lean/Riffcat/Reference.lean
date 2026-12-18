@@ -43,7 +43,7 @@ def full (policyId : Digest) : Facet :=
 
 /-- Everything except Names. -/
 def namesBlind (policyId : Digest) : Facet :=
-  { policyId := policyId, dimensions := Dimension.all.filter (fun d => d != Dimension.names) }
+  { policyId := policyId, dimensions := Dimension.all.filter (fun d => !decide (d = Dimension.names)) }
 
 /-- Structure only. -/
 def structureOnly (policyId : Digest) : Facet :=
@@ -51,12 +51,8 @@ def structureOnly (policyId : Digest) : Facet :=
 
 def facetId (f : Facet) : Digest :=
   digestMeta "riffcat.facet" fun b =>
-    Id.run do
-      let mut b := pushDigest b f.policyId
-      b := pushU32 b (UInt32.ofNat f.dimensions.length)
-      for d in f.dimensions do
-        b := pushStr b d.asStr
-      return b
+    f.dimensions.foldl (fun b d => pushStr b d.asStr)
+      (pushU32 (pushDigest b f.policyId) (UInt32.ofNat f.dimensions.length))
 
 end Facet
 
@@ -83,7 +79,7 @@ namespace FacetAddress
 def new (facet : Facet) (digests : List (Dimension × Digest)) : Except String FacetAddress :=
   let keys := (digests.map (·.1))
   -- exact dimension-set match (as sets, both canonical-ordered here)
-  if (Dimension.all.filter (fun d => keys.any (fun e => decide (e = d)))) == facet.dimensions then
+  if decide ((Dimension.all.filter (fun d => keys.any (fun e => decide (e = d)))) = facet.dimensions) then
     .ok { facet := facet, value := .combined digests }
   else
     .error "facet address dimensions do not match the facet's dimension set"
@@ -98,12 +94,8 @@ def addressDigest (a : FacetAddress) : Digest :=
   match a.value with
   | .combined digests =>
     digestMeta "riffcat.facet_address" fun b =>
-      Id.run do
-        let mut b := pushDigest b a.facet.facetId
-        for (dimension, digest) in digests do
-          b := pushStr b dimension.asStr
-          b := pushDigest b digest
-        return b
+      digests.foldl (fun b (dimension, digest) => pushDigest (pushStr b dimension.asStr) digest)
+        (pushDigest b a.facet.facetId)
   | .joint digest =>
     digestMeta "riffcat.facet_address.joint" fun b =>
       let b := pushDigest b a.facet.facetId
@@ -129,11 +121,10 @@ def Hash.GraphHashes.facetAddress (gh : Hash.GraphHashes) (facet : Facet)
     .error "index policy mismatch"
   if gh.needsJoint facet then
     .error Hash.facetNeedsJointPass
-  let mut digests : List (Dimension × Digest) := []
-  for dimension in facet.dimensions do
+  let digests ← facet.dimensions.foldlM (fun (digests : List (Dimension × Digest)) dimension =>
     match gh.graph.get dimension with
-    | some d => digests := digests ++ [(dimension, d)]
-    | none => .error s!"graph hashes are missing dimension {dimension.asStr}"
+    | some d => .ok (digests ++ [(dimension, d)])
+    | none => .error (strCat ["graph hashes are missing dimension ", dimension.asStr])) []
   FacetAddress.new facet digests
 
 /-- The address of a graph at a facet: combined from the stored per-dimension
@@ -141,7 +132,7 @@ digests where that is exact, otherwise from the joint pass. Mirrors the free
 function `facet_address`. -/
 def Hash.facetAddress (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
     (facet : Facet) : Except String FacetAddress := do
-  if facet.policyId != gh.policyId || !gh.needsJoint facet then
+  if !(facet.policyId == gh.policyId) || !gh.needsJoint facet then
     return ← gh.facetAddress facet
   return FacetAddress.joint facet (← Hash.jointDigest policy g facet.dimensions)
 

@@ -24,6 +24,8 @@ in `graph.full` in bin `shape`. The shape's colours tell which nodes the
 skeleton alone cannot tell apart.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Hash.View
 import Riffcat.Hash.Types
 import Riffcat.Policy
@@ -43,18 +45,17 @@ private structure SkeletonEdge where
   dst : Nat
 
 private def skeletonEdges (g : Graph) (v : IndexedGraph) : Array SkeletonEdge :=
-  Id.run do
-    let mut out : Array SkeletonEdge := #[]
-    for parent in [0:v.len] do
-      for c in v.children[parent]! do
-        out := out.push { role := "child", label := c.label, ordinal := c.ordinal,
-                          src := parent, dst := c.child.toNat }
-    for e in g.edges do
-      if e.role != EdgeRole.origin then
-        out := out.push { role := e.role.asStr, label := e.label.asStr, ordinal := 0,
-                          src := ((v.idOf e.source).getD 0).toNat,
-                          dst := ((v.idOf e.target).getD 0).toNat }
-    return out
+  let childEdges : Array SkeletonEdge :=
+    (List.range v.len).foldl (fun out parent =>
+      v.children[parent]!.foldl (fun out c =>
+        out.push { role := "child", label := c.label, ordinal := c.ordinal,
+                   src := parent, dst := c.child.toNat }) out) #[]
+  g.edges.foldl (fun out e =>
+    if decide (e.role = EdgeRole.origin) then out
+    else
+      out.push { role := e.role.asStr, label := e.label.asStr, ordinal := 0,
+                 src := ((v.idOf e.source).getD 0).toNat,
+                 dst := ((v.idOf e.target).getD 0).toNat }) childEdges
 
 private def edgeRecord (e : SkeletonEdge) (endColour : Digest) : ByteArray :=
   let r := empty
@@ -64,7 +65,36 @@ private def edgeRecord (e : SkeletonEdge) (endColour : Digest) : ByteArray :=
   pushDigest r endColour
 
 private def classCount (colours : Array Digest) : Nat :=
-  (colours.toList.map (fun d => d.toHex)).eraseDups.length
+  countDistinct (colours.toList.map (fun d => d.bytes))
+
+/-- One recoloring round of the skeleton: every node takes in the colours of
+its neighbours along `edges`, in both directions. -/
+private def refineRound (policy : HashPolicy) (bin : String)
+    (edges : Array SkeletonEdge) (colours : Array Digest) : Except String (Array Digest) :=
+  (List.range colours.size).foldlM (fun (next : Array Digest) id => do
+    let outRecords : List ByteArray :=
+      (edges.toList.filter (fun e => e.src == id)).map (fun e => edgeRecord e colours[e.dst]!)
+    let inRecords : List ByteArray :=
+      (edges.toList.filter (fun e => e.dst == id)).map (fun e => edgeRecord e colours[e.src]!)
+    let own := colours[id]!
+    let d ← digestRecordIn policy bin "graph.colour" fun b =>
+      let b := pushDigest b own
+      let b := pushSortedRecords b outRecords
+      pushSortedRecords b inRecords
+    return next.push d) #[]
+
+/-- Rounds of `refineRound`, at most `fuel` of them, stopping after the first
+round that leaves the number of colour classes as it was. -/
+private def refineColours (policy : HashPolicy) (bin : String)
+    (edges : Array SkeletonEdge) : Nat → Array Digest → Nat → Except String (Array Digest)
+  | 0, colours, _ => .ok colours
+  | fuel + 1, colours, classes =>
+    match refineRound policy bin edges colours with
+    | .error e => .error e
+    | .ok next =>
+      let nextClasses := classCount next
+      if nextClasses == classes then .ok next
+      else refineColours policy bin edges fuel next nextClasses
 
 /-- Refine colours to a fixpoint over the skeleton edges, both directions, then
 hash the bag of colours and the edges written with colours. Returns the graph
@@ -72,36 +102,14 @@ digest and the final colour of every node. Mirrors `refine_and_digest`. -/
 private def refineAndDigest (policy : HashPolicy) (bin : String)
     (edges : Array SkeletonEdge) (initial : Array Digest)
     : Except String (Digest × Array Digest) := do
-  let n := initial.size
-  let mut colours : Array Digest := initial
-  let mut classes := classCount colours
-  for _ in [0:n] do
-    let mut next : Array Digest := #[]
-    for id in [0:n] do
-      let outRecords : List ByteArray :=
-        (edges.toList.filter (fun e => e.src == id)).map (fun e => edgeRecord e colours[e.dst]!)
-      let inRecords : List ByteArray :=
-        (edges.toList.filter (fun e => e.dst == id)).map (fun e => edgeRecord e colours[e.src]!)
-      let own := colours[id]!
-      let d ← digestRecordIn policy bin "graph.colour" fun b =>
-        let b := pushDigest b own
-        let b := pushSortedRecords b outRecords
-        pushSortedRecords b inRecords
-      next := next.push d
-    let nextClasses := classCount next
-    colours := next
-    if nextClasses == classes then
-      break
-    classes := nextClasses
-  let sorted := colours.qsort (fun a b => byteLt a.bytes b.bytes)
+  let colours ← refineColours policy bin edges initial.size initial (classCount initial)
+  let sorted := sortArray (fun a b => bytesLt a.bytes b.bytes) colours
   let edgeRecords : List ByteArray :=
     edges.toList.map (fun e => pushDigest (edgeRecord e colours[e.src]!) colours[e.dst]!)
   let digest ← digestRecordIn policy bin "graph.full" fun b =>
-    Id.run do
-      let mut b := pushU32 b (UInt32.ofNat sorted.size)
-      for c in sorted do
-        b := pushDigest b c
-      return pushSortedRecords b edgeRecords
+    let b := pushU32 b (UInt32.ofNat sorted.size)
+    let b := sorted.foldl (fun b c => pushDigest b c) b
+    pushSortedRecords b edgeRecords
   return (digest, colours)
 
 /-- `graph.full` for one dimension, and the final colour of every node. Mirrors
@@ -110,7 +118,7 @@ def graphDigestForDimension (policy : HashPolicy) (g : Graph) (v : IndexedGraph)
     (finalDigests : Array DimDigests) (dimension : Dimension)
     : Except String (Digest × Array Digest) :=
   let colours : Array Digest :=
-    (Array.range v.len).map (fun id => (finalDigests[id]!).getD dimension)
+    ((List.range v.len).map (fun id => (finalDigests[id]!).getD dimension)).toArray
   refineAndDigest policy dimension.asStr (skeletonEdges g v) colours
 
 /-- The bare shape: the same refinement with no facts and no kinds, only the
@@ -119,11 +127,10 @@ shape, nothing else"; its colours tell which nodes the skeleton alone cannot tel
 apart. Mirrors `shape_digest`. -/
 def shapeDigest (policy : HashPolicy) (g : Graph) (v : IndexedGraph)
     : Except String (Digest × Array Digest) := do
-  let mut colours : Array Digest := #[]
-  for id in [0:v.len] do
+  let colours ← (List.range v.len).foldlM (fun (colours : Array Digest) id => do
     let d ← digestRecordIn policy "shape" "shape.init" fun b =>
-      if policy.keys == Keys.bound then pushNodeKey b (v.key id) else b
-    colours := colours.push d
+      if decide (policy.keys = Keys.bound) then pushNodeKey b (v.key id) else b
+    return colours.push d) #[]
   refineAndDigest policy "shape" (skeletonEdges g v) colours
 
 end Hash

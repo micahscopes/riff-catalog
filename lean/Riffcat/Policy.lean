@@ -40,8 +40,8 @@ def HashPolicy.new (recipe : String) (keys : Keys) : Except String HashPolicy :=
 
 /-- `check_supported`: only the current schema version. -/
 def HashPolicy.checkSupported (p : HashPolicy) : Except String Unit := do
-  if p.schemaVersion != SCHEMA_VERSION then
-    .error s!"unsupported schema version {p.schemaVersion}"
+  if !decide (p.schemaVersion = SCHEMA_VERSION) then
+    .error (strCat ["unsupported schema version ", toString p.schemaVersion.toNat])
   return ()
 
 end Riffcat

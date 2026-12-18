@@ -28,23 +28,37 @@ open Encode
 /-- Version of the claims records. Must equal the Rust `CLAIMS_SCHEMA_VERSION`. -/
 def CLAIMS_SCHEMA_VERSION : UInt32 := 3
 
+/-- The value of one lowercase hex digit, given as a byte. -/
+private def hexVal (n : Nat) : Option Nat :=
+  if 48 ≤ n && n ≤ 57 then some (n - 48)
+  else if 97 ≤ n && n ≤ 102 then some (n - 97 + 10)
+  else none
+
 /-- Read 64 lowercase hex digits as a digest, as the Rust `Digest::from_hex`
-does (uppercase and any other length are refused). -/
+does (uppercase and any other length are refused). The text is read as UTF-8
+bytes; a text of 64 characters that is not all ASCII is refused as not hex. -/
 def digestOfHex (hex : String) : Except String Digest :=
-  let chars := hex.toList.toArray
-  let hexVal (c : Char) : Option Nat :=
-    let n := c.toNat
-    if 48 ≤ n && n ≤ 57 then some (n - 48)
-    else if 97 ≤ n && n ≤ 102 then some (n - 97 + 10)
-    else none
-  if chars.size != 64 then .error s!"a digest has 64 hex digits, got {chars.size}"
-  else Id.run do
-    let mut out := ByteArray.empty
-    for i in [0:32] do
-      match hexVal chars[2 * i]!, hexVal chars[2 * i + 1]! with
-      | some hi, some lo => out := out.push (UInt8.ofNat (hi * 16 + lo))
-      | _, _ => return .error s!"not lowercase hex: {hex}"
-    return .ok ⟨out⟩
+  let raw := hex.toUTF8
+  let count := (utf8Chars raw).length
+  if count != 64 then .error (strCat ["a digest has 64 hex digits, got ", toString count])
+  else
+    let out : Option ByteArray :=
+      if raw.size != 64 then none
+      else
+        (List.range 32).foldl (fun acc i =>
+          match acc with
+          | none => none
+          | some out =>
+            match hexVal raw[2 * i]!.toNat with
+            | none => none
+            | some hi =>
+              match hexVal raw[2 * i + 1]!.toNat with
+              | none => none
+              | some lo => some (out.push (UInt8.ofNat (hi * 16 + lo))))
+          (some ByteArray.empty)
+    match out with
+    | some bytes => .ok ⟨bytes⟩
+    | none => .error (strCat ["not lowercase hex: ", hex])
 
 /-! ## Subjects -/
 
@@ -59,7 +73,10 @@ def ContentAlgorithm.asStr : ContentAlgorithm → String
   | .blake3 => "blake3"
 
 def ContentAlgorithm.parse (s : String) : Option ContentAlgorithm :=
-  [ContentAlgorithm.sha256, .blake3].find? (fun a => a.asStr == s)
+  match s with
+  | "sha256" => some .sha256
+  | "blake3" => some .blake3
+  | _ => none
 
 /-- What a record is about: a graph address at a facet, or the exact bytes of
 a file (algorithm, media name, digest). -/
@@ -133,7 +150,12 @@ def Basis.asStr : Basis → String
   | .run => "run"
 
 def Basis.parse (s : String) : Option Basis :=
-  [Basis.proof, .proofWithEvaluation, .test, .run].find? (fun a => a.asStr == s)
+  match s with
+  | "proof" => some .proof
+  | "proof_with_evaluation" => some .proofWithEvaluation
+  | "test" => some .test
+  | "run" => some .run
+  | _ => none
 
 /-- Whether the evidence supports the statement or contradicts it. -/
 inductive Verdict where
@@ -146,7 +168,10 @@ def Verdict.asStr : Verdict → String
   | .refuted => "refuted"
 
 def Verdict.parse (s : String) : Option Verdict :=
-  [Verdict.holds, .refuted].find? (fun a => a.asStr == s)
+  match s with
+  | "holds" => some .holds
+  | "refuted" => some .refuted
+  | _ => none
 
 /-- Who or what backs a record. The payload is ordered; the order is part of
 the identity. -/
@@ -221,7 +246,11 @@ def CheckTarget.asStr : CheckTarget → String
   | .link => "link"
 
 def CheckTarget.parse (s : String) : Option CheckTarget :=
-  [CheckTarget.claim, .attestation, .link].find? (fun a => a.asStr == s)
+  match s with
+  | "claim" => some .claim
+  | "attestation" => some .attestation
+  | "link" => some .link
+  | _ => none
 
 /-- A later check of an earlier record, by its id. -/
 structure Check where

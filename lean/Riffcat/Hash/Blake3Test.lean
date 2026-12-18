@@ -28,11 +28,7 @@ namespace Riffcat.Blake3
 
 /-- The standard test input of length `n`: byte `i` is `i mod 251`. -/
 def katInput (n : Nat) : ByteArray :=
-  Id.run do
-    let mut b := ByteArray.empty
-    for i in [0:n] do
-      b := b.push (UInt8.ofNat (i % 251))
-    return b
+  (List.range n).foldl (fun b i => b.push (UInt8.ofNat (i % 251))) ByteArray.empty
 
 /-- (input length, expected unkeyed 32-byte hash as 64 hex chars). -/
 def kats : List (Nat × String) :=
@@ -57,6 +53,6 @@ def kats : List (Nat × String) :=
 def runKats : List (Nat × String × String) :=
   kats.filterMap fun (n, expected) =>
     let got := hashHex (katInput n)
-    if got == expected then none else some (n, expected, got)
+    if decide (got = expected) then none else some (n, expected, got)
 
 end Riffcat.Blake3

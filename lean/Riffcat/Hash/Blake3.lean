@@ -8,15 +8,20 @@ Rust `blake3` crate without any FFI or system library.
 Scope and conformance:
 - Implements only what riffcat uses: `blake3::hash(bytes).as_bytes()`, i.e. the
   unkeyed hash with the standard 32-byte (256-bit) root output.
-- Verified against the official BLAKE3 known-answer test vectors in
-  `Riffcat/Hash/Blake3Test.lean` (empty input and several standard lengths).
+- Checked against known-answer values in `Riffcat/Hash/Blake3Test.lean`. Those
+  values are the output of the Rust `blake3` crate, read through
+  `golden/vectors.json`; they were not compared with the reference
+  `test_vectors.json`.
 - Follows the BLAKE3 reference (the spec / reference Rust impl): 1024-byte
   chunks, 16 blocks of 64 bytes per chunk, the G mixing function, the 7-round
   message permutation schedule, chunk chaining values, and the left-complete
   binary tree of parent nodes with ROOT applied at the top.
 
-All arithmetic is over 32-bit words modeled as `UInt32`; Lean's `UInt32` is
-wrapping (mod 2^32), matching Rust.
+All arithmetic is over 32-bit words modeled as `UInt32`; Lean's `UInt32` `+` is
+wrapping (mod 2^32), matching Rust. Bitwise operations are written on `Nat`
+(`/`, `%`, `*`, `^`) and through one byte table for xor, and every loop is a
+fold or a structural recursion on a fuel argument, so that no definition in this
+file depends on an axiom or on a partial function.
 -/
 
 namespace Riffcat.Blake3
@@ -43,22 +48,45 @@ def MSG_PERMUTATION : Array Nat :=
 
 /-! ## Word/byte helpers -/
 
-@[inline] def rotr (x : UInt32) (n : UInt32) : UInt32 :=
-  (x >>> n) ||| (x <<< (32 - n))
+/-- Bitwise xor of two numbers below `2^fuel`, one bit per step. Only used to
+fill `xorTable`. -/
+def xorBits : Nat → Nat → Nat → Nat
+  | 0, _, _ => 0
+  | fuel + 1, x, y =>
+      (if x % 2 == y % 2 then 0 else 1) + 2 * xorBits fuel (x / 2) (y / 2)
+
+/-- Xor of two bytes: entry `256 * x + y` holds `x xor y`. -/
+def xorTable : ByteArray :=
+  (List.range 65536).foldl
+    (fun acc i => acc.push (UInt8.ofNat (xorBits 8 (i / 256) (i % 256))))
+    ByteArray.empty
+
+/-- Bitwise xor of two words, one byte at a time through `xorTable`. -/
+def xor32 (a b : UInt32) : UInt32 :=
+  let x := a.toNat
+  let y := b.toNat
+  let byte (k : Nat) : Nat :=
+    (xorTable[((x / 256 ^ k) % 256) * 256 + ((y / 256 ^ k) % 256)]!).toNat
+  UInt32.ofNat (byte 0 + 256 * byte 1 + 65536 * byte 2 + 16777216 * byte 3)
+
+/-- Rotate a word right by `n` bits (`0 < n < 32`). -/
+def rotr (x : UInt32) (n : Nat) : UInt32 :=
+  UInt32.ofNat ((x.toNat >>> n) + (x.toNat % 2 ^ n) * 2 ^ (32 - n))
 
 /-- Read a little-endian `UInt32` from four bytes (indices `i .. i+3`). -/
-@[inline] def leU32 (b : ByteArray) (i : Nat) : UInt32 :=
-  (b.get! i).toUInt32
-    ||| ((b.get! (i + 1)).toUInt32 <<< 8)
-    ||| ((b.get! (i + 2)).toUInt32 <<< 16)
-    ||| ((b.get! (i + 3)).toUInt32 <<< 24)
+def leU32 (b : ByteArray) (i : Nat) : UInt32 :=
+  UInt32.ofNat ((b.get! i).toNat
+    + 256 * (b.get! (i + 1)).toNat
+    + 65536 * (b.get! (i + 2)).toNat
+    + 16777216 * (b.get! (i + 3)).toNat)
 
 /-- Little-endian bytes of a `UInt32`. -/
-@[inline] def u32le (x : UInt32) : Array UInt8 :=
-  #[ (x &&& 0xff).toUInt8,
-     ((x >>> 8) &&& 0xff).toUInt8,
-     ((x >>> 16) &&& 0xff).toUInt8,
-     ((x >>> 24) &&& 0xff).toUInt8 ]
+def u32le (x : UInt32) : Array UInt8 :=
+  let n := x.toNat
+  #[ UInt8.ofNat (n % 256),
+     UInt8.ofNat ((n / 256) % 256),
+     UInt8.ofNat ((n / 65536) % 256),
+     UInt8.ofNat ((n / 16777216) % 256) ]
 
 /-! ## The compression function
 
@@ -69,47 +97,38 @@ riffcat only needs the first 32 bytes so words 0..7 suffice. -/
 
 /-- One application of the G mixing function to a 16-word state, mixing in two
 message words. Indices `a b c d` select the columns/diagonals. -/
-@[inline] def g (s : Array UInt32) (a b c d : Nat) (mx my : UInt32) : Array UInt32 :=
-  Id.run do
-    let mut s := s
-    let mut va := s[a]!
-    let mut vb := s[b]!
-    let mut vc := s[c]!
-    let mut vd := s[d]!
-    va := va + vb + mx
-    vd := rotr (vd ^^^ va) 16
-    vc := vc + vd
-    vb := rotr (vb ^^^ vc) 12
-    va := va + vb + my
-    vd := rotr (vd ^^^ va) 8
-    vc := vc + vd
-    vb := rotr (vb ^^^ vc) 7
-    s := s.set! a va
-    s := s.set! b vb
-    s := s.set! c vc
-    s := s.set! d vd
-    return s
+def g (s : Array UInt32) (a b c d : Nat) (mx my : UInt32) : Array UInt32 :=
+  let va := s[a]!
+  let vb := s[b]!
+  let vc := s[c]!
+  let vd := s[d]!
+  let va := va + vb + mx
+  let vd := rotr (xor32 vd va) 16
+  let vc := vc + vd
+  let vb := rotr (xor32 vb vc) 12
+  let va := va + vb + my
+  let vd := rotr (xor32 vd va) 8
+  let vc := vc + vd
+  let vb := rotr (xor32 vb vc) 7
+  (((s.set! a va).set! b vb).set! c vc).set! d vd
 
 /-- One round: four column mixes then four diagonal mixes. `m` is the current
 (permuted) 16-word message schedule. -/
 def round (s : Array UInt32) (m : Array UInt32) : Array UInt32 :=
-  Id.run do
-    let mut s := s
-    -- columns
-    s := g s 0 4 8 12 m[0]! m[1]!
-    s := g s 1 5 9 13 m[2]! m[3]!
-    s := g s 2 6 10 14 m[4]! m[5]!
-    s := g s 3 7 11 15 m[6]! m[7]!
-    -- diagonals
-    s := g s 0 5 10 15 m[8]! m[9]!
-    s := g s 1 6 11 12 m[10]! m[11]!
-    s := g s 2 7 8 13 m[12]! m[13]!
-    s := g s 3 4 9 14 m[14]! m[15]!
-    return s
+  -- columns
+  let s := g s 0 4 8 12 m[0]! m[1]!
+  let s := g s 1 5 9 13 m[2]! m[3]!
+  let s := g s 2 6 10 14 m[4]! m[5]!
+  let s := g s 3 7 11 15 m[6]! m[7]!
+  -- diagonals
+  let s := g s 0 5 10 15 m[8]! m[9]!
+  let s := g s 1 6 11 12 m[10]! m[11]!
+  let s := g s 2 7 8 13 m[12]! m[13]!
+  g s 3 4 9 14 m[14]! m[15]!
 
 /-- Permute the message schedule by `MSG_PERMUTATION`. -/
 def permute (m : Array UInt32) : Array UInt32 :=
-  (Array.range 16).map (fun i => m[MSG_PERMUTATION[i]!]!)
+  (List.range 16).foldl (fun acc i => acc.push m[MSG_PERMUTATION[i]!]!) #[]
 
 /-- The compression function. `cv` is the 8-word chaining value, `block` the
 16 message words, `counter` the 64-bit chunk counter, `blockLen` the number of
@@ -117,26 +136,27 @@ input bytes in this block, `flags` the domain flags. Returns the full 16-word
 output state. -/
 def compress (cv : Array UInt32) (block : Array UInt32)
     (counter : UInt64) (blockLen : UInt32) (flags : UInt32) : Array UInt32 :=
-  Id.run do
-    let counterLo : UInt32 := (counter &&& 0xffffffff).toUInt32
-    let counterHi : UInt32 := (counter >>> 32).toUInt32
-    let mut s : Array UInt32 :=
-      #[ cv[0]!, cv[1]!, cv[2]!, cv[3]!,
-         cv[4]!, cv[5]!, cv[6]!, cv[7]!,
-         IV[0]!, IV[1]!, IV[2]!, IV[3]!,
-         counterLo, counterHi, blockLen, flags ]
-    let mut m := block
-    -- 7 rounds, permuting the message between rounds.
-    for r in [0:7] do
-      s := round s m
-      if r != 6 then
-        m := permute m
-    -- Feed-forward: first 8 words XOR the IV-half words; the upper 8 words
-    -- XOR the original chaining value (only needed for XOF, kept for fidelity).
-    for i in [0:8] do
-      s := s.set! i (s[i]! ^^^ s[i + 8]!)
-      s := s.set! (i + 8) (s[i + 8]! ^^^ cv[i]!)
-    return s
+  let counterLo : UInt32 := UInt32.ofNat (counter.toNat % 2 ^ 32)
+  let counterHi : UInt32 := UInt32.ofNat (counter.toNat / 2 ^ 32)
+  let s0 : Array UInt32 :=
+    #[ cv[0]!, cv[1]!, cv[2]!, cv[3]!,
+       cv[4]!, cv[5]!, cv[6]!, cv[7]!,
+       IV[0]!, IV[1]!, IV[2]!, IV[3]!,
+       counterLo, counterHi, blockLen, flags ]
+  -- 7 rounds, permuting the message between rounds.
+  let rounds : Array UInt32 × Array UInt32 :=
+    (List.range 7).foldl
+      (fun st r =>
+        let s := round st.1 st.2
+        (s, if r == 6 then st.2 else permute st.2))
+      (s0, block)
+  -- Feed-forward: first 8 words XOR the IV-half words; the upper 8 words
+  -- XOR the original chaining value (only needed for XOF, kept for fidelity).
+  (List.range 8).foldl
+    (fun s i =>
+      let s := s.set! i (xor32 s[i]! s[i + 8]!)
+      s.set! (i + 8) (xor32 s[i + 8]! cv[i]!))
+    rounds.1
 
 /-! ## Chunk and tree processing
 
@@ -149,84 +169,77 @@ implementation handles arbitrary length so the KATs at 1024+ bytes pass. -/
 /-- The 16 message words of `block` taken from `b` at byte offset `off`,
 zero-padding the tail if fewer than 64 bytes remain. -/
 def blockWords (b : ByteArray) (off : Nat) (len : Nat) : Array UInt32 :=
-  Id.run do
-    let mut words : Array UInt32 := Array.replicate 16 0
-    for w in [0:16] do
+  (List.range 16).foldl
+    (fun words w =>
       let base := off + w * 4
-      let mut acc : UInt32 := 0
-      for k in [0:4] do
-        let idx := base + k
-        let byte : UInt32 := if idx < off + len then (b.get! idx).toUInt32 else 0
-        acc := acc ||| (byte <<< (8 * k.toUInt32))
-      words := words.set! w acc
-    return words
+      let byteAt (k : Nat) : Nat :=
+        if base + k < off + len then (b.get! (base + k)).toNat else 0
+      words.push
+        (UInt32.ofNat (byteAt 0 + 256 * byteAt 1 + 65536 * byteAt 2
+          + 16777216 * byteAt 3)))
+    #[]
 
 /-- Compress one chunk (`len` ≤ 1024 bytes, starting at byte `off`) at chunk
 index `counter`, returning its 8-word chaining value. `isRootChunk` adds ROOT
 when the whole message is a single chunk. -/
 def chunkChainingValue (b : ByteArray) (off : Nat) (len : Nat)
     (counter : UInt64) (rootFlag : UInt32) : Array UInt32 :=
-  Id.run do
-    -- Number of 64-byte blocks (a non-empty chunk has at least one block; an
-    -- empty input still compresses a single zero-length block).
-    let nBlocks := if len == 0 then 1 else (len + BLOCK_LEN - 1) / BLOCK_LEN
-    let mut cv := IV
-    for bi in [0:nBlocks] do
+  -- Number of 64-byte blocks (a non-empty chunk has at least one block; an
+  -- empty input still compresses a single zero-length block).
+  let nBlocks := if len == 0 then 1 else (len + BLOCK_LEN - 1) / BLOCK_LEN
+  (List.range nBlocks).foldl
+    (fun cv bi =>
       let blockOff := off + bi * BLOCK_LEN
       let blockLen : Nat :=
         if len == 0 then 0
         else min BLOCK_LEN (len - bi * BLOCK_LEN)
       let words := blockWords b blockOff blockLen
-      let mut flags : UInt32 := 0
-      if bi == 0 then flags := flags ||| CHUNK_START
-      if bi == nBlocks - 1 then
-        flags := flags ||| CHUNK_END
-        flags := flags ||| rootFlag
-      let out := compress cv words counter blockLen.toUInt32 flags
-      cv := out.extract 0 8
-    return cv
+      -- The flags are distinct bits, so `+` is the same as bitwise or.
+      let flags : UInt32 :=
+        (if bi == 0 then CHUNK_START else 0)
+          + (if bi == nBlocks - 1 then CHUNK_END + rootFlag else 0)
+      let out := compress cv words counter (UInt32.ofNat blockLen) flags
+      out.extract 0 8)
+    IV
 
 /-- Compress a parent node from two child chaining values. -/
 def parentChainingValue (left right : Array UInt32) (rootFlag : UInt32) : Array UInt32 :=
-  Id.run do
-    let block := left ++ right
-    let out := compress IV block 0 BLOCK_LEN.toUInt32 (PARENT ||| rootFlag)
-    return out.extract 0 8
+  let block := left ++ right
+  let out := compress IV block 0 (UInt32.ofNat BLOCK_LEN) (PARENT + rootFlag)
+  out.extract 0 8
 
 /-- The largest power of two strictly less than `n` (n ≥ 2). Used to split a
 subtree into a left-complete part and a remainder, per the BLAKE3 tree shape. -/
-partial def leftLen (n : Nat) : Nat :=
-  let rec go (p : Nat) : Nat :=
-    if p * 2 < n then go (p * 2) else p
-  go 1
+def leftLen (n : Nat) : Nat := 2 ^ ((n - 1).log2)
 
 /-- Chaining value of a span of `nChunks` chunks starting at chunk index
 `startChunk` (byte offset `off`, total `len` bytes). `rootFlag` is ROOT only for
-the top-level call when it covers the whole input. -/
-partial def cvOfChunks (b : ByteArray) (off : Nat) (len : Nat)
-    (startChunk : UInt64) (nChunks : Nat) (rootFlag : UInt32) : Array UInt32 :=
-  if nChunks ≤ 1 then
-    chunkChainingValue b off len startChunk rootFlag
-  else
-    let leftChunks := leftLen nChunks
-    let leftBytes := leftChunks * CHUNK_LEN
-    let leftLenActual := min leftBytes len
-    let left := cvOfChunks b off leftLenActual startChunk leftChunks 0
-    let right := cvOfChunks b (off + leftBytes) (len - leftLenActual)
-      (startChunk + leftChunks.toUInt64) (nChunks - leftChunks) 0
-    parentChainingValue left right rootFlag
+the top-level call when it covers the whole input. The leading `fuel` bounds the
+recursion depth; each split gives two strictly smaller chunk counts, so a caller
+passes `nChunks`. At fuel 0 the span is treated as a single chunk. -/
+def cvOfChunks : Nat → ByteArray → Nat → Nat → UInt64 → Nat → UInt32 → Array UInt32
+  | 0, b, off, len, startChunk, _, rootFlag =>
+      chunkChainingValue b off len startChunk rootFlag
+  | fuel + 1, b, off, len, startChunk, nChunks, rootFlag =>
+      if nChunks ≤ 1 then
+        chunkChainingValue b off len startChunk rootFlag
+      else
+        let leftChunks := leftLen nChunks
+        let leftBytes := leftChunks * CHUNK_LEN
+        let leftLenActual := min leftBytes len
+        let left := cvOfChunks fuel b off leftLenActual startChunk leftChunks 0
+        let right := cvOfChunks fuel b (off + leftBytes) (len - leftLenActual)
+          (startChunk + UInt64.ofNat leftChunks) (nChunks - leftChunks) 0
+        parentChainingValue left right rootFlag
 
 /-- The 32-byte BLAKE3 hash of `input` in default (unkeyed) mode. -/
 def hash (input : ByteArray) : ByteArray :=
-  Id.run do
-    let len := input.size
-    let nChunks := if len == 0 then 1 else (len + CHUNK_LEN - 1) / CHUNK_LEN
-    let cv := cvOfChunks input 0 len 0 nChunks ROOT
-    let mut out := ByteArray.empty
-    for w in [0:8] do
-      for byte in u32le cv[w]! do
-        out := out.push byte
-    return out
+  let len := input.size
+  let nChunks := if len == 0 then 1 else (len + CHUNK_LEN - 1) / CHUNK_LEN
+  let cv := cvOfChunks nChunks input 0 len 0 nChunks ROOT
+  (List.range 8).foldl
+    (fun out w => (u32le cv[w]!).foldl (fun o byte => o.push byte) out)
+    ByteArray.empty
 
 /-- Hash and render as 64 lowercase hex characters (riffcat's canonical digest
 text). -/
@@ -234,13 +247,10 @@ def hexDigits : Array Char :=
   #['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f']
 
 def hashHex (input : ByteArray) : String :=
-  Id.run do
-    let bytes := hash input
-    let mut s := ""
-    for i in [0:bytes.size] do
-      let byte := bytes.get! i
-      s := s.push (hexDigits[byte.toNat >>> 4]!)
-      s := s.push (hexDigits[byte.toNat &&& 0xf]!)
-    return s
+  String.ofList
+    ((hash input).data.toList.foldr
+      (fun byte acc =>
+        hexDigits[byte.toNat / 16]! :: hexDigits[byte.toNat % 16]! :: acc)
+      [])
 
 end Riffcat.Blake3

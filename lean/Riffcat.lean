@@ -5,7 +5,7 @@ Module map (mirrors the Rust crate boundaries):
   Riffcat.Schema       <- riff-catalog-schema (dimension, value, text, key, graph)
   Riffcat.Policy       <- core/src/policy.rs
   Riffcat.Encode       <- core/src/encode.rs (the canonical byte encoding, I1)
-  Riffcat.Hash.*       <- core/src/hash/* (view, local, acyclic, scc, wl,
+  Riffcat.Hash.*       <- core/src/hash/* (view, local, scc, wl,
                           condensed, graph_digest, mod)
   Riffcat.Reference    <- core/src/reference.rs (facets, facet addresses)
   Riffcat.Claims       <- claims crate (ids of subjects, links, attestations, checks, claims)
@@ -14,6 +14,8 @@ Module map (mirrors the Rust crate boundaries):
 See lean/README.md for the lockstep design and what is verified today.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Schema
 import Riffcat.Policy
 import Riffcat.Encode

@@ -10,7 +10,8 @@ output, *because* the sort throws the order away.
 This module makes that precise over an abstract Boolean comparator `le` that is a
 total preorder (reflexive, transitive, total) with antisymmetry on the equality
 used to compare list elements. We define our own insertion sort (Lean core has
-no `List.insertionSort`/`List.Sorted` without Mathlib) and prove:
+no `List.insertionSort`/`List.Sorted` without Mathlib); `ins` and `isort` live in
+`Riffcat.Sort`, where `sortArray` runs them in the engine. Here we prove:
 
   - `isort_perm`        : `isort le l ~ l`            (sorting permutes)
   - `Sorted_isort`      : `Sorted le (isort le l)`     (sorting sorts)
@@ -19,11 +20,13 @@ no `List.insertionSort`/`List.Sorted` without Mathlib) and prove:
 
 `isort_perm_invariant` is the canonicalization fact Law 1 rests on. The Rust
 engine uses an unstable comparison sort over records that are pairwise distinct
-under a strict byte-lex order; the Lean spec uses `Array.qsort`. We prove the
-property of the *specification's* sorting discipline (any correct sort of a
-strict total order is the unique sorted permutation), which is exactly the
-property the engine relies on.
+under a strict byte-lex order; the Lean code sorts with `Riffcat.sortArray`,
+which is `isort`. We prove the property of the sorting discipline (any correct
+sort of a total order, antisymmetric on equality, is the unique sorted
+permutation), which is exactly the property the engine relies on.
 -/
+
+import Riffcat.Sort
 
 namespace Riffcat
 namespace Laws
@@ -31,16 +34,6 @@ namespace Laws
 open List
 
 variable {α : Type}
-
-/-- Insert `a` into `l` under comparator `le` (insertion sort step). -/
-def ins (le : α → α → Bool) (a : α) : List α → List α
-  | [] => [a]
-  | b :: l => if le a b then a :: b :: l else b :: ins le a l
-
-/-- Insertion sort under comparator `le`. -/
-def isort (le : α → α → Bool) : List α → List α
-  | [] => []
-  | a :: l => ins le a (isort le l)
 
 /-- `ins` adds exactly its element: the result is a permutation of `a :: l`. -/
 theorem ins_perm (le : α → α → Bool) (a : α) (l : List α) :

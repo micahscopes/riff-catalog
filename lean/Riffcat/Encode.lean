@@ -21,6 +21,8 @@ Byte layout, matching Rust:
 pushers; the comparison harness uses `Builder` contents directly.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Schema
 import Riffcat.Policy
 import Riffcat.Hash.Blake3
@@ -33,46 +35,40 @@ def magic : String := "riffcat"
 /-- A growable byte buffer; the `push*` functions append to it. -/
 abbrev Builder := ByteArray
 
-@[inline] def empty : Builder := ByteArray.empty
+def empty : Builder := ByteArray.empty
 
-@[inline] def pushU32 (b : Builder) (v : UInt32) : Builder :=
-  Id.run do
-    let mut b := b
-    b := b.push (v &&& 0xff).toUInt8
-    b := b.push ((v >>> 8) &&& 0xff).toUInt8
-    b := b.push ((v >>> 16) &&& 0xff).toUInt8
-    b := b.push ((v >>> 24) &&& 0xff).toUInt8
-    return b
+/-- The `width` low bytes of `n`, least significant first. Bytes above `width`
+are dropped, which is the truncation `UInt32.ofNat` and `UInt64.ofNat` apply. -/
+def pushLe (b : Builder) : Nat → Nat → Builder
+  | 0, _ => b
+  | width + 1, n => pushLe (b.push (UInt8.ofNat (n % 256))) width (n / 256)
 
-@[inline] def pushU64 (b : Builder) (v : UInt64) : Builder :=
-  Id.run do
-    let mut b := b
-    let mut v := v
-    for _ in [0:8] do
-      b := b.push (v &&& 0xff).toUInt8
-      v := v >>> 8
-    return b
+def pushU32 (b : Builder) (v : UInt32) : Builder := pushLe b 4 v.toNat
+
+def pushU64 (b : Builder) (v : UInt64) : Builder := pushLe b 8 v.toNat
 
 /-- Two's-complement little-endian of an `Int` as `i64` (Rust `to_le_bytes`).
-We reduce mod 2^64 into a `UInt64` (the wrapping cast Rust does implicitly when
-the value is held as `i64`) and reuse the u64 layout, which is bit-identical. -/
-@[inline] def pushI64 (b : Builder) (v : Int) : Builder :=
-  let m : Int := v % (2^64)
-  let m := if m < 0 then m + 2^64 else m
-  pushU64 b (UInt64.ofNat m.toNat)
+The value is reduced mod 2^64 (the wrapping cast Rust does implicitly when the
+value is held as `i64`) and written in the u64 layout, which is bit-identical. -/
+def pushI64 (b : Builder) (v : Int) : Builder :=
+  pushLe b 8 (v % Int.ofNat (2 ^ 64)).toNat
+
+/-- A length-prefixed byte string: u64 little-endian byte length, then the
+bytes. -/
+def pushLenBytes (b : Builder) (raw : ByteArray) : Builder :=
+  pushU64 b (UInt64.ofNat raw.size) ++ raw
 
 /-- push_str: u64 little-endian byte length, then the UTF-8 bytes. -/
-@[inline] def pushStr (b : Builder) (s : String) : Builder :=
-  let raw := s.toUTF8
-  let b := pushU64 b (UInt64.ofNat raw.size)
-  b ++ raw
+def pushStr (b : Builder) (s : String) : Builder :=
+  pushLenBytes b s.toUTF8
 
 /-- Raw 32 bytes, no length prefix. -/
-@[inline] def pushDigest (b : Builder) (d : Digest) : Builder :=
+def pushDigest (b : Builder) (d : Digest) : Builder :=
   b ++ d.bytes
 
-@[inline] def pushNodeKey (b : Builder) (k : NodeKey) : Builder :=
-  pushStr b k.canonicalKey
+/-- A node key is pushed as its canonical key string. -/
+def pushNodeKey (b : Builder) (k : NodeKey) : Builder :=
+  pushLenBytes b k.canonicalKeyBytes
 
 /-- push_value: tag string then payload, matching the Rust match arms exactly. -/
 def pushValue (b : Builder) (v : Value) : Builder :=
@@ -94,29 +90,12 @@ def pushValue (b : Builder) (v : Value) : Builder :=
       let b := pushU64 b (UInt64.ofNat raw.size)
       b ++ raw
 
-/-- Byte-lexicographic comparison of two records, matching Rust `Vec<u8>` Ord
-(`sort_unstable`). Shorter is smaller when it is a prefix. -/
-partial def byteLt (a b : ByteArray) : Bool :=
-  let rec go (i : Nat) : Bool :=
-    if i ≥ a.size then
-      (i < b.size)            -- a exhausted: a < b iff b has more bytes
-    else if i ≥ b.size then
-      false                   -- b exhausted, a not: a > b
-    else
-      let x := a.get! i
-      let y := b.get! i
-      if x != y then x < y else go (i + 1)
-  go 0
-
-/-- push_sorted_records: sort records byte-lexicographically, push a u32 count,
-then concatenate. One ordering rule for every sorted multiset (invariant I5). -/
+/-- push_sorted_records: sort records byte-lexicographically (Rust `Vec<u8>` Ord),
+push a u32 count, then concatenate. One ordering rule for every sorted multiset
+(invariant I5). -/
 def pushSortedRecords (b : Builder) (records : List ByteArray) : Builder :=
-  Id.run do
-    let sorted := records.toArray.qsort byteLt
-    let mut b := pushU32 b (UInt32.ofNat sorted.size)
-    for r in sorted do
-      b := b ++ r
-    return b
+  let sorted := sortArray bytesLt records.toArray
+  sorted.foldl (fun acc r => acc ++ r) (pushU32 b (UInt32.ofNat sorted.size))
 
 /-! ## The two record wrappers (invariant I1) -/
 

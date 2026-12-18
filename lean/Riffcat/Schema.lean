@@ -16,23 +16,90 @@ crate boundary splits schema from core.
 
 namespace Riffcat
 
+/-! ## text helpers
+
+Text that is hashed or compared is handled as UTF-8 bytes. A `String` that is
+part of an interface is built by decoding bytes into characters and calling
+`String.ofList`, because `String.append` and the traversal functions of `String`
+depend on axioms in this Lean version, while `String.ofList`, `toUTF8` and
+`Char.ofNat` do not. -/
+
+/-- Lexicographic byte order (Rust `Vec<u8>` and `str` Ord): the first differing
+byte decides; a proper prefix is smaller. `i` is the index being compared and
+`fuel` is the number of indices left, so the recursion is structural. -/
+def bytesLt.go (a b : ByteArray) : Nat → Nat → Bool
+  | 0, _ => decide (a.size < b.size)
+  | fuel + 1, i =>
+    let x := a.get! i
+    let y := b.get! i
+    if x < y then true
+    else if y < x then false
+    else bytesLt.go a b fuel (i + 1)
+
+/-- Lexicographic byte order (Rust `Vec<u8>` Ord): shorter is smaller when it is
+a prefix. Text is compared as `toUTF8` bytes, which is Rust's `str` order. -/
+def bytesLt (a b : ByteArray) : Bool :=
+  bytesLt.go a b (min a.size b.size) 0
+
+/-- Decode UTF-8 into characters, `fuel` steps from index `i`, collecting the
+characters in reverse in `acc`. Every step consumes at least one byte, so the
+size of the input is enough fuel. Input is always the encoding of a `String`,
+which is valid UTF-8. -/
+def utf8Chars.go (b : ByteArray) : Nat → Nat → List Char → List Char
+  | 0, _, acc => acc
+  | fuel + 1, i, acc =>
+    if i < b.size then
+      let b0 := (b.data.getD i 0).toNat
+      let b1 := (b.data.getD (i + 1) 0).toNat % 64
+      let b2 := (b.data.getD (i + 2) 0).toNat % 64
+      let b3 := (b.data.getD (i + 3) 0).toNat % 64
+      if b0 < 0x80 then
+        utf8Chars.go b fuel (i + 1) (Char.ofNat b0 :: acc)
+      else if b0 < 0xE0 then
+        utf8Chars.go b fuel (i + 2) (Char.ofNat ((b0 % 32) * 64 + b1) :: acc)
+      else if b0 < 0xF0 then
+        utf8Chars.go b fuel (i + 3)
+          (Char.ofNat ((b0 % 16) * 4096 + b1 * 64 + b2) :: acc)
+      else
+        utf8Chars.go b fuel (i + 4)
+          (Char.ofNat ((b0 % 8) * 262144 + b1 * 4096 + b2 * 64 + b3) :: acc)
+    else acc
+
+/-- The characters encoded by a UTF-8 byte array. -/
+def utf8Chars (b : ByteArray) : List Char :=
+  (utf8Chars.go b b.size 0 []).reverse
+
+/-- The `String` whose UTF-8 encoding is `b` (for `b` that is valid UTF-8). -/
+def utf8ToString (b : ByteArray) : String :=
+  String.ofList (utf8Chars b)
+
+/-- Concatenate strings, through their UTF-8 bytes. -/
+def strCat (parts : List String) : String :=
+  utf8ToString (parts.foldl (fun acc s => acc ++ s.toUTF8) ByteArray.empty)
+
 /-! ## text.rs: the unit separator, Name, Digest -/
 
 /-- Separator used when joining key parts (U+001F). Excluded from every
 validated text so canonical joins are unambiguous. -/
 def unitSep : Char := Char.ofNat 0x1f
 
+/-- The UTF-8 encoding of `unitSep`. -/
+def unitSepBytes : ByteArray := ByteArray.empty.push 0x1f
+
 /-- A validated non-empty string with no unit separator. We keep the raw string
 plus a proof-free wrapper; construction goes through `Name.new`. -/
 structure Name where
   raw : String
-deriving DecidableEq, Repr, Inhabited
+deriving DecidableEq, Inhabited
 
+/-- The unit separator is U+001F, one byte below 0x80, and no other character
+encodes to a byte below 0x80, so scanning the bytes finds exactly the same
+strings as scanning the characters. -/
 def Name.new (value : String) (field : String) : Except String Name :=
   if value.isEmpty then
-    .error s!"{field} must not be empty"
-  else if value.any (· == unitSep) then
-    .error s!"{field} must not contain the unit separator"
+    .error (strCat [field, " must not be empty"])
+  else if value.toUTF8.data.foldl (fun found b => found || decide (b = 0x1f)) false then
+    .error (strCat [field, " must not contain the unit separator"])
   else
     .ok ⟨value⟩
 
@@ -47,16 +114,16 @@ def hexDigits : Array Char :=
   #['0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f']
 
 def Digest.toHex (d : Digest) : String :=
-  Id.run do
-    let mut s := ""
-    for i in [0:d.bytes.size] do
-      let byte := d.bytes.get! i
-      s := s.push (hexDigits[byte.toNat >>> 4]!)
-      s := s.push (hexDigits[byte.toNat &&& 0xf]!)
-    return s
+  String.ofList
+    ((List.range d.bytes.size).foldl
+      (fun (acc : List Char) i =>
+        let byte := (d.bytes.get! i).toNat
+        hexDigits[byte % 16]! :: hexDigits[byte / 16]! :: acc) []).reverse
 
+/-- Two digests are equal when their hex renderings are equal, which is when
+their bytes are equal (the rendering is injective). -/
 instance : BEq Digest where
-  beq a b := a.toHex == b.toHex
+  beq a b := a.bytes == b.bytes
 
 /-! ## dimension.rs -/
 
@@ -84,7 +151,7 @@ def asStr : Dimension → String
   | .traceEvents  => "trace_events"
 
 def parse (s : String) : Option Dimension :=
-  all.find? (fun d => d.asStr == s)
+  all.find? (fun d => decide (d.asStr = s))
 
 /-- Ordinal in the closed set, matching the derived `Ord` (declaration order). -/
 def ord : Dimension → Nat
@@ -110,12 +177,41 @@ deriving Inhabited
 
 /-- Structural equality of values, matching Rust's derived `PartialEq`. -/
 def Value.beq : Value → Value → Bool
-  | .text a,  .text b  => a == b
-  | .bool a,  .bool b  => a == b
-  | .u64 a,   .u64 b   => a == b
-  | .i64 a,   .i64 b   => a == b
-  | .bytes a, .bytes b => a.toList == b.toList
-  | _, _ => false
+  | .text a, v =>
+    match v with
+    | .text b  => decide (a = b)
+    | .bool _  => false
+    | .u64 _   => false
+    | .i64 _   => false
+    | .bytes _ => false
+  | .bool a, v =>
+    match v with
+    | .text _  => false
+    | .bool b  => decide (a = b)
+    | .u64 _   => false
+    | .i64 _   => false
+    | .bytes _ => false
+  | .u64 a, v =>
+    match v with
+    | .text _  => false
+    | .bool _  => false
+    | .u64 b   => decide (a = b)
+    | .i64 _   => false
+    | .bytes _ => false
+  | .i64 a, v =>
+    match v with
+    | .text _  => false
+    | .bool _  => false
+    | .u64 _   => false
+    | .i64 b   => decide (a = b)
+    | .bytes _ => false
+  | .bytes a, v =>
+    match v with
+    | .text _  => false
+    | .bool _  => false
+    | .u64 _   => false
+    | .i64 _   => false
+    | .bytes b => a == b
 
 instance : BEq Value := ⟨Value.beq⟩
 
@@ -130,27 +226,49 @@ def Value.variantOrd : Value → Nat
   | .i64 _   => 3
   | .bytes _ => 4
 
-/-- Lexicographic byte order (Rust `Vec<u8>` Ord): shorter is smaller when it is
-a prefix. -/
-def bytesLt : List UInt8 → List UInt8 → Bool
-  | [], [] => false
-  | [], _ :: _ => true
-  | _ :: _, [] => false
-  | x :: xs, y :: ys => if x != y then x < y else bytesLt xs ys
-
-/-- `lt a b` is true iff `a < b` under the derived `Ord`. -/
+/-- `lt a b` is true iff `a < b` under the derived `Ord`. Text is compared by
+its UTF-8 bytes, as Rust compares `str`. -/
 def Value.lt (a b : Value) : Bool :=
   let va := a.variantOrd
   let vb := b.variantOrd
-  if va != vb then va < vb
+  if va != vb then decide (va < vb)
   else
-    match a, b with
-    | .text x,  .text y  => x < y
-    | .bool x,  .bool y  => (x == false && y == true)
-    | .u64 x,   .u64 y   => x < y
-    | .i64 x,   .i64 y   => x < y
-    | .bytes x, .bytes y => bytesLt x.toList y.toList
-    | _, _ => false
+    match a with
+    | .text x =>
+      match b with
+      | .text y  => bytesLt x.toUTF8 y.toUTF8
+      | .bool _  => false
+      | .u64 _   => false
+      | .i64 _   => false
+      | .bytes _ => false
+    | .bool x =>
+      match b with
+      | .text _  => false
+      | .bool y  => !x && y
+      | .u64 _   => false
+      | .i64 _   => false
+      | .bytes _ => false
+    | .u64 x =>
+      match b with
+      | .text _  => false
+      | .bool _  => false
+      | .u64 y   => decide (x < y)
+      | .i64 _   => false
+      | .bytes _ => false
+    | .i64 x =>
+      match b with
+      | .text _  => false
+      | .bool _  => false
+      | .u64 _   => false
+      | .i64 y   => decide (x < y)
+      | .bytes _ => false
+    | .bytes x =>
+      match b with
+      | .text _  => false
+      | .bool _  => false
+      | .u64 _   => false
+      | .i64 _   => false
+      | .bytes y => bytesLt x y
 
 /-! ## key.rs -/
 
@@ -166,24 +284,33 @@ def EntityKey.new (kind owner localName : String) : Except String EntityKey := d
   let localName ← Name.new localName "entity key local"
   return ⟨kind, owner, localName⟩
 
+/-- The canonical key as UTF-8 bytes. -/
+def EntityKey.canonicalKeyBytes (k : EntityKey) : ByteArray :=
+  k.kind.raw.toUTF8 ++ unitSepBytes ++ k.owner.raw.toUTF8 ++ unitSepBytes
+    ++ k.localName.raw.toUTF8
+
 def EntityKey.canonicalKey (k : EntityKey) : String :=
-  let sep := unitSep.toString
-  s!"{k.kind.asStr}{sep}{k.owner.asStr}{sep}{k.localName.asStr}"
+  utf8ToString k.canonicalKeyBytes
 
 inductive NodeKey where
   | entity (key : EntityKey)
   | derived (owner : EntityKey) (localName : Name)
 deriving Inhabited
 
-def NodeKey.canonicalKey : NodeKey → String
-  | .entity key => s!"entity:{key.canonicalKey}"
+/-- The canonical key as UTF-8 bytes. -/
+def NodeKey.canonicalKeyBytes : NodeKey → ByteArray
+  | .entity key => "entity:".toUTF8 ++ key.canonicalKeyBytes
   | .derived owner localName =>
-      s!"derived:{owner.canonicalKey}{unitSep.toString}{localName.asStr}"
+      "derived:".toUTF8 ++ owner.canonicalKeyBytes ++ unitSepBytes ++ localName.raw.toUTF8
+
+def NodeKey.canonicalKey (k : NodeKey) : String :=
+  utf8ToString k.canonicalKeyBytes
 
 /-- Node keys compare by their canonical key string, matching how `build`
-sorts nodes and how `BTreeMap<NodeKey, _>` is iterated for the digest. -/
+sorts nodes and how `BTreeMap<NodeKey, _>` is iterated for the digest. Equal
+strings have equal UTF-8 bytes and conversely. -/
 instance : BEq NodeKey where
-  beq a b := a.canonicalKey == b.canonicalKey
+  beq a b := a.canonicalKeyBytes == b.canonicalKeyBytes
 
 structure GraphKey where
   owner : EntityKey
@@ -194,11 +321,15 @@ def GraphKey.new (owner : EntityKey) (localName : String) : Except String GraphK
   let localName ← Name.new localName "graph key local"
   return ⟨owner, localName⟩
 
+/-- The canonical key as UTF-8 bytes. -/
+def GraphKey.canonicalKeyBytes (k : GraphKey) : ByteArray :=
+  k.owner.canonicalKeyBytes ++ unitSepBytes ++ k.localName.raw.toUTF8
+
 def GraphKey.canonicalKey (k : GraphKey) : String :=
-  s!"{k.owner.canonicalKey}{unitSep.toString}{k.localName.asStr}"
+  utf8ToString k.canonicalKeyBytes
 
 instance : BEq GraphKey where
-  beq a b := a.canonicalKey == b.canonicalKey
+  beq a b := a.canonicalKeyBytes == b.canonicalKeyBytes
 
 /-! ## graph.rs -/
 
@@ -244,12 +375,17 @@ def asStr : EdgeRole → String
 
 def parse (s : String) : Option EdgeRole :=
   [EdgeRole.graph, .control, .data, .reference, .call, .dependency, .origin].find?
-    (fun r => r.asStr == s)
+    (fun r => decide (r.asStr = s))
 
 /-- Only `Dependency` participates in cycle checks and SCC condensation. -/
 def isRecursive : EdgeRole → Bool
+  | .graph      => false
+  | .control    => false
+  | .data       => false
+  | .reference  => false
+  | .call       => false
   | .dependency => true
-  | _ => false
+  | .origin     => false
 
 end EdgeRole
 
@@ -278,20 +414,28 @@ namespace Graph
 def hasNode (g : Graph) (key : NodeKey) : Bool :=
   g.nodes.any (fun n => n.key == key)
 
+/-- Does any key occur twice? -/
+def hasDuplicateKey : List ByteArray → Bool
+  | [] => false
+  | k :: ks => ks.any (fun k' => k' == k) || hasDuplicateKey ks
+
 /-- `validate`, mirroring graph.rs: every map key equals its node's own key
 (trivially true here since we store the node directly), the node set has no
 duplicate canonical keys, and every child/edge endpoint is present. -/
 def validate (g : Graph) : Except String Unit := do
   -- duplicate node keys
-  let keys := g.nodes.map (fun n => n.key.canonicalKey)
-  if keys.length != keys.eraseDups.length then
+  if hasDuplicateKey (g.nodes.map (fun n => n.key.canonicalKeyBytes)) then
     .error "duplicate node key"
-  for c in g.children do
-    unless g.hasNode c.parent do .error s!"missing node key {c.parent.canonicalKey}"
-    unless g.hasNode c.child do .error s!"missing node key {c.child.canonicalKey}"
-  for e in g.edges do
-    unless g.hasNode e.source do .error s!"missing node key {e.source.canonicalKey}"
-    unless g.hasNode e.target do .error s!"missing node key {e.target.canonicalKey}"
+  g.children.foldlM (fun _ c => do
+    unless g.hasNode c.parent do
+      .error (strCat ["missing node key ", c.parent.canonicalKey])
+    unless g.hasNode c.child do
+      .error (strCat ["missing node key ", c.child.canonicalKey])) ()
+  g.edges.foldlM (fun _ e => do
+    unless g.hasNode e.source do
+      .error (strCat ["missing node key ", e.source.canonicalKey])
+    unless g.hasNode e.target do
+      .error (strCat ["missing node key ", e.target.canonicalKey])) ()
   return ()
 
 end Graph

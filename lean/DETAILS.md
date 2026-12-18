@@ -175,7 +175,8 @@ nothing. None of them depends on `sorryAx`.
 
 None of these mentions `digestGraph` or the encoding functions. They are about `isort` with an
 arbitrary comparator, lists of per-dimension digests and `Quot`. The engine sorts with
-`Array.qsort`, not `isort`. The connection to the engine is described in comments in `Laws.lean`;
+`sortArray` (`Riffcat/Sort.lean`), which runs `isort` with the comparator `fun a b => !lt b a`, so the
+sort that is proved is the sort that runs. The connection to the engine is described in comments in `Laws.lean`;
 no proof establishes it.
 
 ### Stated, not proved
@@ -236,6 +237,7 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 
 | Lean module | Mirrors |
 | --- | --- |
+| `Riffcat/Core.lean`, `Riffcat/Sort.lean` | none (array helpers; the one sort) |
 | `Riffcat/Schema.lean` | `crates/riff-catalog-schema/src/{dimension,value,text,key,graph}.rs` |
 | `Riffcat/Policy.lean` | `policy.rs`; `SCHEMA_VERSION` from `lib.rs` |
 | `Riffcat/Encode.lean` | `encode.rs`; `HashPolicy::policy_id` from `policy.rs` |
@@ -247,7 +249,6 @@ Rust paths are relative to `crates/riff-catalog-core/src/` unless they start wit
 | `Riffcat/Hash/Wl.lean` | `hash/wl.rs` |
 | `Riffcat/Hash/Condensed.lean` | `hash/condensed.rs` (step 2) |
 | `Riffcat/Hash/GraphDigest.lean` | `hash/graph_digest.rs` (step 3) |
-| `Riffcat/Hash/Acyclic.lean` | `hash/acyclic.rs` |
 | `Riffcat/Reference.lean` | `reference.rs`; parts of `hash/mod.rs` |
 | `Riffcat/Claims.lean` | `crates/riff-catalog-claims/src/{subject,scope,link,check,attest,claim}.rs`: the id functions only |
 | `Riffcat/Hash/Blake3.lean` | none; `encode.rs` calls the `blake3` crate |
@@ -271,10 +272,9 @@ Not mirrored: in `crates/riff-catalog-schema/src/`, `recipe.rs`, `record.rs`, `u
   that the library alone can be audited.
 - `Claims.lean` ports the identity of a record, not the record's other behavior: the gate, the closure, the
   loaders and the JSON form are not ported, and the display-only fields are left out.
-- The check uses `check/Main.lean`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
+- The check uses `check/Main.lean`, `Core`, `Sort`, `Schema`, `Policy`, `Encode`, `Hash` (with `View`, `Types`, `Local`,
   `Condensed`, `Scc`, `Wl`, `GraphDigest`), `Reference`, `Claims`, `Hash/Blake3` and `Hash/Blake3Test`.
-- `Hash/Acyclic.lean` has a cycle check. No module imports it and the check does not use it;
-  `lake build` compiles it because the library includes every module under `Riffcat/`.
+- The Rust cycle check (`hash/acyclic.rs`) has no Lean counterpart.
 - `Laws.lean` and `Laws/Sorting.lean` are imported by `Riffcat.lean`, not by the check.
 
 ## Auditing the library
@@ -294,9 +294,10 @@ under `.lake/build/lib/lean` and checks, for every constant stored in those modu
   not see it. Such a declaration is reported under the tag `[LOOP]`.
 
 Each finding is one `FAIL: [TAG] module: declaration ...` line on standard error, and the exit status is 1 if there
-is any. The library does not pass yet: the reported declarations use `partial def`, `while` loops, array sorts and
-operations whose `Init` definitions depend on axioms. Later work replaces them, and the report is expected to
-shrink accordingly. A passing run prints a `check_axioms: PASS` line and exits with status 0.
+is any. The library passes: a passing run prints a `check_axioms: PASS` line and exits with status 0. To pass, the
+code avoids `partial def`, `while` and `for` loops, `Array.map` and the other `Array` and `String` operations whose
+`Init` definitions depend on axioms, `==` on `UInt` and `String` values, and `qsort`. Loops are folds or recursion on
+a fuel argument, text is compared and joined as UTF-8 bytes, and the one sort is `sortArray`.
 
 ## Limits
 

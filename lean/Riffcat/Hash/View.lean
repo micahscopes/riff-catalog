@@ -12,6 +12,8 @@ digests and (in identity mode) canonical keys order payloads.
   - recursive_succ per node, sorted ascending and deduped.
 -/
 
+import Riffcat.Core
+import Riffcat.Sort
 import Riffcat.Schema
 
 namespace Riffcat
@@ -49,76 +51,73 @@ def IndexedGraph.node (v : IndexedGraph) (id : Nat) : Node := v.nodes[id]!
 /-- Id of a key (linear scan over canonical keys, matching the BTreeMap lookup
 semantics; graphs are small). -/
 def IndexedGraph.idOf (v : IndexedGraph) (k : NodeKey) : Option UInt32 :=
-  Id.run do
-    for i in [0:v.keys.size] do
-      if v.keys[i]!.canonicalKey == k.canonicalKey then
-        return some (UInt32.ofNat i)
-    return none
+  let kb := k.canonicalKeyBytes
+  ((List.range v.keys.size).find? (fun i => v.keys[i]!.canonicalKeyBytes == kb)).map
+    UInt32.ofNat
 
 /-- Sort by canonical key (Rust `sort_by_key(canonical_key)`, a stable sort over
-distinct keys). -/
+distinct keys). Strings compare by their UTF-8 bytes, as Rust compares `str`. -/
 private def sortNodesByKey (nodes : List Node) : Array Node :=
-  (nodes.toArray).qsort (fun a b => a.key.canonicalKey < b.key.canonicalKey)
+  sortArray (fun a b => bytesLt a.key.canonicalKeyBytes b.key.canonicalKeyBytes) nodes.toArray
 
 /-- Child traversal order: (ordinal, label) then child id. -/
 private def childLt (a b : ChildRef) : Bool :=
-  if a.ordinal != b.ordinal then a.ordinal < b.ordinal
-  else if a.label != b.label then a.label < b.label
-  else a.child < b.child
+  if decide (a.ordinal = b.ordinal) then
+    if decide (a.label = b.label) then decide (a.child < b.child)
+    else bytesLt a.label.toUTF8 b.label.toUTF8
+  else decide (a.ordinal < b.ordinal)
 
 /-- Ascending u32 sort + dedup of a successor list. -/
 private def sortDedup (xs : Array UInt32) : Array UInt32 :=
-  Id.run do
-    let sorted := xs.qsort (· < ·)
-    let mut out : Array UInt32 := #[]
-    for x in sorted do
-      if out.isEmpty || out.back! != x then
-        out := out.push x
-    return out
+  (sortArray (fun a b => decide (a < b)) xs).foldl
+    (fun out x =>
+      match out.back? with
+      | none => out.push x
+      | some last => if decide (last = x) then out else out.push x) #[]
 
 def build (g : Graph) : IndexedGraph :=
-  Id.run do
-    let nodes := sortNodesByKey g.nodes
-    let keys := nodes.map (fun n => n.key)
-    let n := keys.size
-    -- id lookup helper over the sorted keys.
-    let idOf (k : NodeKey) : UInt32 := Id.run do
-      for i in [0:n] do
-        if keys[i]!.canonicalKey == k.canonicalKey then
-          return UInt32.ofNat i
-      return 0  -- unreachable on a validated graph
-    -- children per parent
-    let mut children : Array (Array ChildRef) := Array.replicate n #[]
-    for c in g.children do
+  let nodes := sortNodesByKey g.nodes
+  let keys := amap (fun n => n.key) nodes
+  let n := keys.size
+  let keyBytes := amap (fun k => k.canonicalKeyBytes) keys
+  -- id lookup helper over the sorted keys.
+  let idOf (k : NodeKey) : UInt32 :=
+    let kb := k.canonicalKeyBytes
+    match (List.range n).find? (fun i => keyBytes[i]! == kb) with
+    | some i => UInt32.ofNat i
+    | none => 0  -- unreachable on a validated graph
+  -- children per parent
+  let unsorted : Array (Array ChildRef) :=
+    g.children.foldl (fun children c =>
       let p := (idOf c.parent).toNat
-      let cref : ChildRef := { label := c.label.asStr, ordinal := c.ordinal, child := idOf c.child }
-      children := children.set! p (children[p]!.push cref)
-    children := children.map (fun list => list.qsort childLt)
-    -- recursive edges: children first (role "child"), then Dependency edges.
-    let mut recursive : Array RecEdge := #[]
-    for parent in [0:n] do
-      for c in children[parent]! do
-        recursive := recursive.push {
+      let cref : ChildRef :=
+        { label := c.label.asStr, ordinal := c.ordinal, child := idOf c.child }
+      children.set! p (children[p]!.push cref)) (Array.replicate n #[])
+  let children := amap (fun list => sortArray childLt list) unsorted
+  -- recursive edges: children first (role "child"), then Dependency edges.
+  let childEdges : Array RecEdge :=
+    (List.range n).foldl (fun recursive parent =>
+      children[parent]!.foldl (fun recursive c =>
+        recursive.push {
           role := "child", label := c.label, ordinal := c.ordinal,
-          src := UInt32.ofNat parent, dst := c.child }
-    for e in g.edges do
+          src := UInt32.ofNat parent, dst := c.child }) recursive) #[]
+  let recursive : Array RecEdge :=
+    g.edges.foldl (fun recursive e =>
       if e.role.isRecursive then
-        recursive := recursive.push {
+        recursive.push {
           role := "dependency", label := e.label.asStr, ordinal := 0,
           src := idOf e.source, dst := idOf e.target }
-    -- recursive successor lists, sorted + deduped.
-    let mut succ : Array (Array UInt32) := Array.replicate n #[]
-    for e in recursive do
+      else recursive) childEdges
+  -- recursive successor lists, sorted + deduped.
+  let succ : Array (Array UInt32) :=
+    recursive.foldl (fun succ e =>
       let s := e.src.toNat
-      succ := succ.set! s (succ[s]!.push e.dst)
-    succ := succ.map sortDedup
-    return {
-      keys := keys
-      nodes := nodes
-      children := children
-      recursive := recursive
-      recursiveSucc := succ
-    }
+      succ.set! s (succ[s]!.push e.dst)) (Array.replicate n #[])
+  { keys := keys
+    nodes := nodes
+    children := children
+    recursive := recursive
+    recursiveSucc := amap sortDedup succ }
 
 end View
 end Riffcat
