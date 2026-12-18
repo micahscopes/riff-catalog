@@ -198,24 +198,29 @@ pub fn bucket(
 /// `--basis` and `--allow-inexact-proof`. Nothing is accepted by default beyond
 /// unconditional records about every input, with a proof counted only for an
 /// exact address.
-fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
-    let bases = if args.bases.is_empty() {
+pub fn acceptance(
+    assume: &[String],
+    domains: &[DomainKind],
+    bases: &[Basis],
+    allow_inexact_proof: bool,
+) -> Result<Acceptance> {
+    let bases = if bases.is_empty() {
         Acceptance::default().bases
     } else {
-        args.bases.iter().copied().collect()
+        bases.iter().copied().collect()
     };
-    let domains = if args.domains.is_empty() {
+    let domains = if domains.is_empty() {
         Acceptance::default().domains
     } else {
-        args.domains.iter().copied().collect()
+        domains.iter().copied().collect()
     };
-    let exact_bases = if args.allow_inexact_proof {
+    let exact_bases = if allow_inexact_proof {
         BTreeSet::new()
     } else {
         Acceptance::default().exact_bases
     };
     Ok(Acceptance {
-        assumed_roots: assumed_roots(&args.assume)?,
+        assumed_roots: assumed_roots(assume)?,
         domains,
         bases,
         exact_bases,
@@ -265,7 +270,7 @@ fn attestation_gate(
     let exact: BTreeSet<Digest> = claimed.difference(&disclaimed).copied().collect();
     Ok(Some(set.gate(
         &wanted,
-        &acceptance(args)?,
+        &acceptance(&args.assume, &args.domains, &args.bases, args.allow_inexact_proof)?,
         &refuted,
         &exact,
     )))

@@ -25,8 +25,8 @@ The three kinds, and the two kinds of fragment, are domain-separated: one digest
 subject each time. A node digest covers the node's children and dependencies, not the nodes that call it. Under bound
 keys the node's own key is part of the digest, so a fragment then names an occurrence of the node; under free keys it
 names content. A fragment is exact only when the caller says so, as an address is: a `reached` fragment when its node
-address is exact, a `scoped` one when its digest is not residual. The commands in this tool do not yet read or print
-fragment subjects; records about them are written through the library.
+address is exact, a `scoped` one when its digest is not residual. The commands `link` and `support` (below) read and
+print fragment subjects; the attestations about them are written through the library.
 
 Attestations and links also say how far they reach:
 
@@ -87,11 +87,70 @@ riffcat-core attest list        # claims, attestations, links and checks
 ```
 
 `attest add` writes an unconditional attestation about every input that holds, about the address at `--facet` (default
-`structure`); a query matches it at the same facet. Links and checks are written by
-programs through the library, for example `corpus.append("links", &[Record::Link { .. }])`. Ids are computed in
+`structure`); a query matches it at the same facet. Links are written by `link add` (below) or by programs through the
+library, for example `corpus.append("links", &[Record::Link { .. }])`; checks are written through the library. Ids are computed in
 `riff-catalog-claims` with the same encoding as the other records, and the Lean port checks them
 ([`lean/`](../lean/README.md)). The Lean port also recomputes the support rule above and `set_root` on recorded cases, and
 proves that the support of two lists of evidence put together is the join of their supports.
+
+## Naming a subject on the command line
+
+`link` and `support` take a subject as text. A leading keyword says which kind, so no form can be mistaken for another:
+
+| Text | Subject |
+|---|---|
+| `row:SELECTOR` | the address, at `--facet` (default `structure`), of the one stored row of `--unit` that the selector names. The selector is the one `attest add --subject` takes: a substring of owner, name or artifact id, `owner::name`, or `owner::=exactname`. Two matches, or none, is an error |
+| `content:ALGORITHM:MEDIA:HEX` | the exact bytes with this digest: `ALGORITHM` is `blake3` or `sha256`, `MEDIA` a media name such as `evm-runtime/1`, `HEX` 64 lowercase hex digits |
+| `reached:FACET:HEX` | the fragment whose node address is `HEX`, at `FACET` |
+| `scoped:DIMENSION:HEX` | the fragment whose scoped digest is `HEX`, at the one dimension `DIMENSION`; a facet of several dimensions is refused |
+
+`FACET` is spelled as `--facet` is everywhere else: dimensions joined by `+` (`structure+types`), or `all`, or
+`names-blind`; the shorthands mean the dimensions the unit's recipe fills. A fragment's facet also needs a hash policy,
+and takes the one the stored digest rows of `--unit` were made under (`--mode`, default `shape`; `identity` is the
+bound-key policy). If the unit holds rows of more than one recipe, `--recipe NAME` picks the rows. A fragment subject
+therefore needs `--unit`, like a `row:` subject; a `content:` subject needs neither. `attest add` and `claim add` keep
+their bare selector.
+
+```sh
+riffcat-core link add --unit calc-expr --left 'row:left::=area' --right 'row:right::=area' \
+  --relation refines --definition <64 hex digits> --basis test --witness suite=differential
+riffcat-core link add --unit calc-expr --left reached:structure:<64 hex digits> \
+  --right-blob residue.bin --media evm-runtime/1 --relation lowers --definition <64 hex digits> --basis run
+riffcat-core link list --from reached:structure:<64 hex digits> --unit calc-expr
+riffcat-core support --subject content:blake3:evm-runtime/1:<64 hex digits> --require total --basis proof,test
+```
+
+`link add` takes the left subject (`--left`), the right subject (`--right`, or `--right-blob FILE --media NAME`), the
+relation (`--relation NAME`, `--definition HEX`), and `--basis`. `--verdict` is `holds` (default) or `refuted`. The scope is
+unconditional and about every input unless `--assumptions ROOT`, `--listed ROOT:COUNT` or `--generated
+GENERATOR:SEED:COUNT` say otherwise. `--witness-kind` and `--witness key=value` set the witness, `--note` a display
+note. With `--right-blob` the file is stored in the corpus under `blobs/blake3/<hex>` and the right subject is the
+content subject of its bytes, under the media name given. The command prints one line ending in the full link id.
+
+`link list` prints the stored links in link id order. `--from SUBJECT` and `--to SUBJECT` keep the links with that left
+or right subject; `--relation NAME` (with `--definition HEX`) keeps one relation. Filters combine. With `--json` it
+prints one array; each entry has `link_id`, `left_subject_id`, `right_subject_id`, the display names `left` and `right`,
+and `link`, the stored record.
+
+`support --subject SUBJECT --require PROPERTY` applies the support rule to the attestations about one subject and the
+checks. It takes `--definition`, `--assume ROOT`, `--domains` and `--basis` as `bucket` does, and
+`--allow-inexact-proof`. Only a content subject is exact by default; `--exact` is the caller's statement that the
+address or fragment named has been checked and is exact. The text output is one line, for example
+``f (w): `total` supported; 1 counted, 2 left out (1 assumptions_not_assumed, 1 domain_not_accepted)``. With `--json` it
+prints one object:
+
+```json
+{"subject_id":"<hex>","property":"total","support":"supported","counted":["<attestation id>"],
+ "left_out":[{"id":"<attestation id>","reason":"basis_not_accepted"}]}
+```
+
+`support` is `"supported"`, `"unsupported"` or `{"refuted":"<id of the refuting record>"}`. `counted` lists the holding
+attestations the reader counted. `left_out` lists every other attestation about the subject under this property, with
+the first condition it fails: `removed_by_check` (a refuting check points at it), `refutes` (the record is itself a
+refutation, which blocks support), `basis_not_accepted`, `needs_exact_subject`, `assumptions_not_assumed` or
+`domain_not_accepted`. Attestations of other properties, or of another definition when `--definition` is given, are not
+listed. The verdict is computed by `riff_catalog_claims::support`; the reasons by `riff_catalog_claims::left_out`,
+which asks `Acceptance::rejection`, the same function `Acceptance::accepts` is defined by.
 
 Every record carries `schema_version` 4 (4 added fragment subjects; every id changed with it). A corpus that holds a claim, attestation, link or check of another version
 still answers digest queries, but the commands that read those records stop with the file and line and the advice to

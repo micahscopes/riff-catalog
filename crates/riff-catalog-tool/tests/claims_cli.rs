@@ -9,10 +9,10 @@ use riff_catalog_claims::{
 };
 use riff_catalog_core::{
     Digest, Dimension, EdgeRole, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl,
-    Status, Unit, write_units,
+    Status, Unit, blake3_content_digest, write_units,
 };
 use riff_catalog_tool::corpus::{Corpus, Record};
-use riff_catalog_tool::facet::facet_address_of;
+use riff_catalog_tool::facet::{facet_address_of, facet_for_row};
 
 const RECIPE: &str = "toy/1";
 
@@ -979,4 +979,471 @@ fn exactness_rows_sharing_an_address_must_all_claim_it() {
         "{kept}"
     );
     assert!(!kept.contains("inexact"), "{kept}");
+}
+
+/// The text of a content subject of `blake3`, media `evm-runtime/1`.
+fn content_text(digest: &Digest) -> String {
+    format!("content:blake3:evm-runtime/1:{}", digest.to_hex())
+}
+
+fn content_subject(digest: Digest) -> Subject {
+    Subject::content(ContentAlgorithm::Blake3, "evm-runtime/1", digest).unwrap()
+}
+
+/// The `link list --json` document, as a list of entries.
+fn link_entries(cli: &Cli, extra: &[&str]) -> Vec<serde_json::Value> {
+    let mut args = vec!["--json", "link", "list"];
+    args.extend_from_slice(extra);
+    let entries: serde_json::Value = serde_json::from_str(&cli.ok(&args)).unwrap();
+    entries.as_array().unwrap().clone()
+}
+
+/// `link add` between two stored rows (by `row:` subjects), with the flags
+/// every link needs.
+fn link_rows(cli: &Cli, left: &str, right: &str, relation: &str) -> String {
+    cli.ok(&[
+        "link",
+        "add",
+        "--unit",
+        "toy-fn",
+        "--left",
+        left,
+        "--right",
+        right,
+        "--relation",
+        relation,
+        "--definition",
+        &"ab".repeat(32),
+        "--basis",
+        "proof",
+    ])
+}
+
+/// The id a `link add` printed: the last word of its line.
+fn printed_link_id(output: &str) -> String {
+    let line = output.lines().find(|line| line.starts_with("linked: ")).unwrap();
+    line.rsplit(' ').next().unwrap().to_string()
+}
+
+/// A link written by `link add` is read back by `link list`, in text and in
+/// JSON, with the id `link add` printed and the subject ids the library
+/// computes for the two rows.
+#[test]
+fn link_add_then_list_round_trips_in_text_and_json() {
+    let cli = Cli::new("link-round-trip");
+    let out = cli.ok(&[
+        "link", "add", "--unit", "toy-fn", "--left", "row:w::=f", "--right", "row:w::=g",
+        "--relation", "refines", "--definition", &"ab".repeat(32), "--basis", "test",
+        "--witness", "run=7", "--note", "by hand",
+    ]);
+    let id = printed_link_id(&out);
+    assert_eq!(id.len(), 64, "{out}");
+    assert!(out.contains("f (") && out.contains("[refines] holds test unconditional"), "{out}");
+
+    let text = cli.ok(&["link", "list"]);
+    assert!(
+        text.contains(&format!("link {}:", &id[..16]))
+            && text.contains("[refines] holds test unconditional, all inputs: by hand"),
+        "{text}"
+    );
+
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let rows = corpus.digest_rows("toy-fn", "shape").unwrap();
+    let address = |name: &str| {
+        let row = rows.iter().find(|row| row.name == name).unwrap();
+        Subject::Address(facet_address_of(row, &[Dimension::Structure].into()).unwrap()).subject_id()
+    };
+    let entries = link_entries(&cli, &[]);
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry["link_id"], id.as_str());
+    assert_eq!(entry["left_subject_id"], address("f").to_hex().as_str());
+    assert_eq!(entry["right_subject_id"], address("g").to_hex().as_str());
+    assert_eq!(entry["link"]["relation"]["name"], "refines");
+    assert_eq!(entry["link"]["verdict"], "holds");
+    assert_eq!(entry["link"]["basis"], "test");
+    assert_eq!(entry["link"]["note"], "by hand");
+    assert_eq!(entry["link"]["witness"]["payload"][0][1], "7");
+    assert_eq!(corpus.links().unwrap().len(), 1);
+
+    // No links of another relation, and the empty list is still a document.
+    assert!(link_entries(&cli, &["--relation", "lowers"]).is_empty());
+    assert!(cli.ok(&["link", "list", "--relation", "lowers"]).contains("no links match"));
+}
+
+/// `--from`, `--to` and `--relation` (with its definition) each narrow the
+/// list, and together they narrow it to the links that satisfy all of them.
+#[test]
+fn link_list_filters_by_from_to_and_relation() {
+    let cli = Cli::new("link-filters");
+    let blob = content_text(&Digest::from_bytes([9; 32]));
+    link_rows(&cli, "row:w::=f", "row:w::=g", "refines");
+    link_rows(&cli, "row:w::=g", "row:w::=f", "refines");
+    cli.ok(&[
+        "link", "add", "--unit", "toy-fn", "--left", "row:w::=f", "--right", &blob, "--relation",
+        "lowers", "--definition", &"cd".repeat(32), "--basis", "run",
+    ]);
+    assert_eq!(link_entries(&cli, &[]).len(), 3);
+    assert_eq!(link_entries(&cli, &["--unit", "toy-fn", "--from", "row:w::=f"]).len(), 2);
+    assert_eq!(link_entries(&cli, &["--unit", "toy-fn", "--to", "row:w::=f"]).len(), 1);
+    assert_eq!(link_entries(&cli, &["--to", &blob]).len(), 1);
+    assert_eq!(link_entries(&cli, &["--relation", "refines"]).len(), 2);
+    assert_eq!(link_entries(&cli, &["--relation", "lowers"]).len(), 1);
+    let one = link_entries(
+        &cli,
+        &["--unit", "toy-fn", "--from", "row:w::=f", "--relation", "refines"],
+    );
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0]["right"], "g (w)");
+    // The definition pins the relation: another definition of the name is another relation.
+    let defined = |definition: &str| {
+        link_entries(&cli, &["--relation", "lowers", "--definition", definition]).len()
+    };
+    assert_eq!(defined(&"cd".repeat(32)), 1);
+    assert_eq!(defined(&"ee".repeat(32)), 0);
+    // A definition names a relation, so it needs one.
+    let (success, text) = cli.run(&["link", "list", "--definition", &"cd".repeat(32)]);
+    assert!(!success && text.contains("--relation"), "{text}");
+}
+
+/// `--right-blob` stores the file in the corpus and makes its content subject
+/// the right end; the bytes are read back by their digest.
+#[test]
+fn link_right_blob_stores_the_file_and_links_its_content_subject() {
+    let cli = Cli::new("link-blob");
+    let bytes = b"\x60\x80\x60\x40 residue".to_vec();
+    let file = cli._scratch.0.join("residue.bin");
+    std::fs::write(&file, &bytes).unwrap();
+    let digest = blake3_content_digest(&bytes);
+    let out = cli.ok(&[
+        "link", "add", "--unit", "toy-fn", "--left", "row:w::=f", "--right-blob",
+        file.to_str().unwrap(), "--media", "evm-runtime/1", "--relation", "lowers",
+        "--definition", &"ab".repeat(32), "--basis", "run",
+    ]);
+    assert!(out.contains(&format!("stored blob blake3:{}", digest.to_hex())), "{out}");
+
+    let entries = link_entries(&cli, &[]);
+    assert_eq!(
+        entries[0]["right_subject_id"],
+        content_subject(digest).subject_id().to_hex().as_str()
+    );
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    assert_eq!(corpus.get_blob(ContentAlgorithm::Blake3, &digest).unwrap(), Some(bytes));
+    // The link is found from the blob's subject.
+    assert_eq!(link_entries(&cli, &["--to", &content_text(&digest)]).len(), 1);
+
+    // A blob needs its media, and is another way to give the right end.
+    let (success, text) = cli.run(&[
+        "link", "add", "--left", "content:blake3:a/1:00", "--right-blob", file.to_str().unwrap(),
+        "--relation", "r", "--definition", &"ab".repeat(32), "--basis", "run",
+    ]);
+    assert!(!success && text.contains("--media"), "{text}");
+    let (success, text) = cli.run(&[
+        "link", "add", "--left", &content_text(&digest), "--right", &content_text(&digest),
+        "--right-blob", file.to_str().unwrap(), "--media", "a/1", "--relation", "r",
+        "--definition", &"ab".repeat(32), "--basis", "run",
+    ]);
+    assert!(!success && text.contains("cannot be used with"), "{text}");
+}
+
+/// A fragment is the left end of a link to a blob, and is found from both ends
+/// by its text form. Its facet takes the policy of the unit's stored rows.
+#[test]
+fn link_fragment_to_blob_is_found_from_both_ends() {
+    let cli = Cli::new("link-fragment");
+    let bytes = b"derived unit".to_vec();
+    let file = cli._scratch.0.join("derived.bin");
+    std::fs::write(&file, &bytes).unwrap();
+    let node = "cd".repeat(32);
+    let fragment = format!("reached:structure:{node}");
+    cli.ok(&[
+        "link", "add", "--unit", "toy-fn", "--left", &fragment, "--right-blob",
+        file.to_str().unwrap(), "--media", "toy-unit/1", "--relation", "derives",
+        "--definition", &"ab".repeat(32), "--basis", "run",
+    ]);
+
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let row = corpus.digest_rows("toy-fn", "shape").unwrap().remove(0);
+    let facet = facet_for_row(&row, &[Dimension::Structure].into()).unwrap();
+    let expected = Subject::reached(facet, Digest::from_hex(&node).unwrap()).subject_id();
+    let from = link_entries(&cli, &["--unit", "toy-fn", "--from", &fragment]);
+    assert_eq!(from.len(), 1);
+    assert_eq!(from[0]["left_subject_id"], expected.to_hex().as_str());
+    assert_eq!(from[0]["left"], format!("fragment reached {}", &node[..16]).as_str());
+    let digest = blake3_content_digest(&bytes);
+    let to = format!("content:blake3:toy-unit/1:{}", digest.to_hex());
+    assert_eq!(link_entries(&cli, &["--to", &to]).len(), 1);
+
+    // `scoped` is another subject than `reached` at the same digest, and needs
+    // exactly one dimension.
+    let scoped = format!("scoped:structure:{node}");
+    assert!(link_entries(&cli, &["--unit", "toy-fn", "--from", &scoped]).is_empty());
+    let (success, text) = cli.run(&["link", "list", "--unit", "toy-fn", "--from", &format!("scoped:all:{node}")]);
+    assert!(!success && text.contains("one dimension"), "{text}");
+}
+
+/// A subject that is not one of the four forms is refused with the forms, and
+/// nothing is written.
+#[test]
+fn link_malformed_subject_is_refused_with_a_plain_message() {
+    let cli = Cli::new("link-malformed");
+    let hex = "ab".repeat(32);
+    let cases = [
+        ("w::=f", "is not a subject"),
+        ("row:", "nothing after `row:`"),
+        ("row:no-such-row", "matches nothing"),
+        ("content:md5:evm-runtime/1:00", "unknown content algorithm"),
+        ("content:blake3:evm-runtime/1", "content:ALGORITHM:MEDIA:HEX"),
+        ("content:blake3:evm-runtime/1:xyz", "64 lowercase hex digits"),
+        ("reached:structure", "reached:FACET:HEX"),
+        ("reached:bogus:abababababababababababababababababababababababababababababababab", "unknown dimension"),
+    ];
+    for (subject, expected) in cases {
+        let (success, text) = cli.run(&[
+            "link", "add", "--unit", "toy-fn", "--left", subject, "--right",
+            &content_text(&Digest::from_bytes([1; 32])), "--relation", "r", "--definition", &hex,
+            "--basis", "run",
+        ]);
+        assert!(!success && text.contains(expected), "{subject}: {text}");
+    }
+    // A fragment is read under the policy of stored rows, so it needs a unit.
+    let (success, text) = cli.run(&[
+        "link", "add", "--left", "scoped:structure:abababababababababababababababababababababababababababababababab",
+        "--right", &content_text(&Digest::from_bytes([1; 32])), "--relation", "r",
+        "--definition", &hex, "--basis", "run",
+    ]);
+    assert!(!success && text.contains("give --unit"), "{text}");
+    assert!(cli.ok(&["link", "list"]).contains("no links match"));
+}
+
+/// The scope flags write the scope they name, and a set of no inputs is
+/// refused where it is given.
+#[test]
+fn link_add_writes_the_scope_and_verdict_it_is_given() {
+    let cli = Cli::new("link-scope");
+    let blob = content_text(&Digest::from_bytes([5; 32]));
+    let root = "12".repeat(32);
+    let add = |extra: &[&str]| {
+        let mut args = vec![
+            "link", "add", "--left", &blob, "--right", &blob, "--relation", "same",
+            "--definition", &root, "--basis", "test",
+        ];
+        args.extend_from_slice(extra);
+        cli.run(&args)
+    };
+    let (success, text) = add(&["--assumptions", &root, "--listed", &format!("{root}:3"), "--verdict", "refuted"]);
+    assert!(success && text.contains("modulo") && text.contains("3 listed inputs") && text.contains("refuted"), "{text}");
+    let (success, text) = add(&["--generated", &format!("{root}:7:5")]);
+    assert!(success && text.contains("5 generated inputs (seed 7)"), "{text}");
+    for (flags, expected) in [
+        (["--listed", &format!("{root}:0")], "at least 1"),
+        (["--listed", "nonsense"], "ROOT:COUNT"),
+        (["--generated", "a:b"], "GENERATOR:SEED:COUNT"),
+        (["--verdict", "maybe"], "unknown verdict"),
+    ] {
+        let (success, text) = add(&flags);
+        assert!(!success && text.contains(expected), "{flags:?}: {text}");
+    }
+    assert_eq!(link_entries(&cli, &[]).len(), 2);
+}
+
+/// An attestation record about `subject`, written as a producer would.
+fn attestation(subject: Subject, property: &str, verdict: Verdict, basis: Basis, scope: Scope) -> Attestation {
+    Attestation::new(
+        subject,
+        Predicate::new(property, Digest::from_bytes([7; 32])).unwrap(),
+        scope,
+        verdict,
+        basis,
+        Witness::new("note", [("n".to_string(), format!("{verdict}{basis}"))]).unwrap(),
+    )
+}
+
+fn write_attestation(corpus: &Corpus, attestation: &Attestation) -> Digest {
+    corpus
+        .append(
+            "attestations",
+            &[Record::Attestation { attestation: attestation.clone(), subject_display: "s".into() }],
+        )
+        .unwrap();
+    attestation.attestation_id()
+}
+
+fn support_json(cli: &Cli, subject: &str, extra: &[&str]) -> serde_json::Value {
+    let mut args = vec!["--json", "support", "--subject", subject, "--require", "total"];
+    args.extend_from_slice(extra);
+    serde_json::from_str(&cli.ok(&args)).unwrap()
+}
+
+fn ids(value: &serde_json::Value) -> Vec<String> {
+    value.as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect()
+}
+
+fn reasons(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["left_out"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| (entry["id"].as_str().unwrap().to_string(), entry["reason"].as_str().unwrap().to_string()))
+        .collect()
+}
+
+/// `support --subject` over a content subject: a holding proof counts (a content
+/// subject is exact), and each record that does not is left out with the first
+/// condition it fails. Catches a reason that names the wrong condition and a
+/// counted list that disagrees with the verdict.
+#[test]
+fn support_subject_counts_a_content_subject_and_says_why_others_did_not() {
+    let cli = Cli::new("support-content");
+    let digest = Digest::from_bytes([4; 32]);
+    let text = content_text(&digest);
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+
+    let none = cli.ok(&["support", "--subject", &text, "--require", "total"]);
+    assert!(none.contains("`total` unsupported; 0 counted, 0 left out"), "{none}");
+
+    let subject = content_subject(digest);
+    let holds = write_attestation(&corpus, &attestation(subject.clone(), "total", Verdict::Holds, Basis::Proof, Scope::unconditional()));
+    let root = Digest::from_bytes([8; 32]);
+    let conditional = write_attestation(
+        &corpus,
+        &attestation(subject.clone(), "total", Verdict::Holds, Basis::Test, Scope { assumptions: Some(root), domain: Domain::All }),
+    );
+    let listed = write_attestation(
+        &corpus,
+        &attestation(subject.clone(), "total", Verdict::Holds, Basis::Run, Scope { assumptions: None, domain: Domain::Listed { root, count: 2 } }),
+    );
+    // Another property, ignored: it is not listed at all.
+    write_attestation(&corpus, &attestation(subject.clone(), "other", Verdict::Holds, Basis::Run, Scope::unconditional()));
+
+    let line = cli.ok(&["support", "--subject", &text, "--require", "total"]);
+    assert!(
+        line.contains("`total` supported; 1 counted, 2 left out (1 assumptions_not_assumed, 1 domain_not_accepted)"),
+        "{line}"
+    );
+    let report = support_json(&cli, &text, &[]);
+    assert_eq!(report["subject_id"], subject.subject_id().to_hex().as_str());
+    assert_eq!(report["support"], "supported");
+    assert_eq!(report["property"], "total");
+    assert_eq!(ids(&report["counted"]), vec![holds.to_hex()]);
+    let mut left_out = reasons(&report);
+    left_out.sort();
+    let mut expected = vec![
+        (conditional.to_hex(), "assumptions_not_assumed".to_string()),
+        (listed.to_hex(), "domain_not_accepted".to_string()),
+    ];
+    expected.sort();
+    assert_eq!(left_out, expected);
+
+    // The reader's choices move records between the lists.
+    let assumed = support_json(&cli, &text, &["--assume", &root.to_hex()]);
+    assert_eq!(ids(&assumed["counted"]).len(), 2);
+    let domains = support_json(&cli, &text, &["--domains", "listed"]);
+    assert_eq!(domains["support"], "supported");
+    assert_eq!(ids(&domains["counted"]), vec![listed.to_hex()]);
+    assert!(reasons(&domains).iter().any(|(id, reason)| *id == holds.to_hex() && reason == "domain_not_accepted"));
+    let tests_only = support_json(&cli, &text, &["--basis", "test", "--assume", &root.to_hex()]);
+    assert_eq!(ids(&tests_only["counted"]), vec![conditional.to_hex()]);
+    assert!(reasons(&tests_only).contains(&(holds.to_hex(), "basis_not_accepted".to_string())));
+    // A definition pins the property: records under another definition are not about it.
+    let pinned = support_json(&cli, &text, &["--definition", &"01".repeat(32)]);
+    assert_eq!(pinned["support"], "unsupported");
+    assert!(ids(&pinned["counted"]).is_empty() && reasons(&pinned).is_empty());
+}
+
+/// A refuting record blocks support and names itself; a refuting check removes
+/// the record it points at from the evidence, whether it held or refuted.
+#[test]
+fn support_subject_refuted_record_and_refuting_check() {
+    let cli = Cli::new("support-refuted");
+    let digest = Digest::from_bytes([6; 32]);
+    let text = content_text(&digest);
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let subject = content_subject(digest);
+    let holds = write_attestation(&corpus, &attestation(subject.clone(), "total", Verdict::Holds, Basis::Proof, Scope::unconditional()));
+    assert_eq!(support_json(&cli, &text, &[])["support"], "supported");
+
+    // A check that refutes the holding record: it no longer counts.
+    let witness = Witness::new("note", []).unwrap();
+    let check = Check::new(CheckTarget::Attestation, holds, "rerun", Verdict::Refuted, witness).unwrap();
+    corpus.append("checks", &[Record::Check { check }]).unwrap();
+    let checked = support_json(&cli, &text, &[]);
+    assert_eq!(checked["support"], "unsupported");
+    assert!(ids(&checked["counted"]).is_empty());
+    assert_eq!(reasons(&checked), vec![(holds.to_hex(), "removed_by_check".to_string())]);
+    corpus.replace("checks", &[]).unwrap();
+    assert_eq!(support_json(&cli, &text, &[])["support"], "supported");
+
+    // A refuting record beside it: the answer is the refutation, by id.
+    let refuting = write_attestation(&corpus, &attestation(subject, "total", Verdict::Refuted, Basis::Test, Scope::unconditional()));
+    let report = support_json(&cli, &text, &[]);
+    assert_eq!(report["support"], serde_json::json!({"refuted": refuting.to_hex()}));
+    assert_eq!(ids(&report["counted"]), vec![holds.to_hex()]);
+    assert_eq!(reasons(&report), vec![(refuting.to_hex(), "refutes".to_string())]);
+    let line = cli.ok(&["support", "--subject", &text, "--require", "total"]);
+    assert!(line.contains(&format!("refuted by {}", &refuting.to_hex()[..16])), "{line}");
+}
+
+/// A proof about a fragment counts only when the caller says the fragment is
+/// exact; `--allow-inexact-proof` is the other way to count it. A test record
+/// about the same fragment counts either way.
+#[test]
+fn support_subject_proof_on_a_fragment_needs_exact() {
+    let cli = Cli::new("support-fragment");
+    let node = Digest::from_bytes([3; 32]);
+    let text = format!("reached:structure:{}", node.to_hex());
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    let row = corpus.digest_rows("toy-fn", "shape").unwrap().remove(0);
+    let facet = facet_for_row(&row, &[Dimension::Structure].into()).unwrap();
+    let subject = Subject::reached(facet, node);
+    let proof = write_attestation(&corpus, &attestation(subject.clone(), "total", Verdict::Holds, Basis::Proof, Scope::unconditional()));
+
+    let with = |extra: &[&str]| {
+        let mut args = vec!["--unit", "toy-fn"];
+        args.extend_from_slice(extra);
+        support_json(&cli, &text, &args)
+    };
+    let inexact = with(&[]);
+    assert_eq!(inexact["subject_id"], subject.subject_id().to_hex().as_str());
+    assert_eq!(inexact["support"], "unsupported");
+    assert_eq!(reasons(&inexact), vec![(proof.to_hex(), "needs_exact_subject".to_string())]);
+    let line = cli.ok(&["support", "--unit", "toy-fn", "--subject", &text, "--require", "total"]);
+    assert!(line.contains("unsupported; 0 counted, 1 left out (1 needs_exact_subject)"), "{line}");
+
+    let exact = with(&["--exact"]);
+    assert_eq!(exact["support"], "supported");
+    assert_eq!(ids(&exact["counted"]), vec![proof.to_hex()]);
+    assert!(reasons(&exact).is_empty());
+    assert_eq!(with(&["--allow-inexact-proof"])["support"], "supported");
+
+    // Another fragment of the same digest (scoped) is another subject: nothing about it.
+    let scoped = format!("scoped:structure:{}", node.to_hex());
+    let other = support_json(&cli, &scoped, &["--unit", "toy-fn", "--exact"]);
+    assert_eq!(other["support"], "unsupported");
+    assert!(ids(&other["counted"]).is_empty() && reasons(&other).is_empty());
+
+    // A test record counts without the statement.
+    let test = write_attestation(&corpus, &attestation(subject, "total", Verdict::Holds, Basis::Test, Scope::unconditional()));
+    let tested = with(&[]);
+    assert_eq!(tested["support"], "supported");
+    assert_eq!(ids(&tested["counted"]), vec![test.to_hex()]);
+}
+
+/// The JSON of `support --subject` has exactly the documented fields, and a
+/// subject that is malformed is refused before anything is read.
+#[test]
+fn support_subject_json_has_the_documented_fields() {
+    let cli = Cli::new("support-shape");
+    let digest = Digest::from_bytes([2; 32]);
+    let corpus = Corpus::open(&cli.corpus).unwrap();
+    write_attestation(&corpus, &attestation(content_subject(digest), "total", Verdict::Holds, Basis::Test, Scope::unconditional()));
+    let report = support_json(&cli, &content_text(&digest), &[]);
+    let mut keys: Vec<&str> = report.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["counted", "left_out", "property", "subject_id", "support"]);
+    assert_eq!(report["support"], "supported");
+    assert!(report["left_out"].as_array().unwrap().is_empty());
+
+    let (success, text) = cli.run(&["support", "--subject", "nonsense", "--require", "total"]);
+    assert!(!success && text.contains("is not a subject"), "{text}");
 }

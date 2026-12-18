@@ -6,7 +6,7 @@
 //! structural disagreement; that contradiction surfacing is the point.
 
 use anyhow::{Result, bail};
-use riff_catalog_claims::{Attestation, Basis, Claim, Predicate, Scope, Subject, Verdict, Witness};
+use riff_catalog_claims::{Attestation, Basis, Claim, Link, Predicate, Scope, Subject, Verdict, Witness};
 use riff_catalog_core::Digest;
 
 use crate::corpus::{Corpus, DigestRow, Record, matches_selector};
@@ -21,7 +21,7 @@ pub struct AssertArgs {
     pub note: Option<String>,
 }
 
-fn resolve_one<'r>(rows: &'r [DigestRow], selector: &str, what: &str) -> Result<&'r DigestRow> {
+pub(crate) fn resolve_one<'r>(rows: &'r [DigestRow], selector: &str, what: &str) -> Result<&'r DigestRow> {
     let matches: Vec<&DigestRow> = rows
         .iter()
         .filter(|row| matches_selector(row, selector))
@@ -139,6 +139,24 @@ pub fn attest_add(
     Ok(())
 }
 
+/// One link as a line of text: `link ID: LEFT -> RIGHT [relation] verdict basis scope: note`.
+pub fn link_line(link: &Link, left_display: &str, right_display: &str) -> String {
+    format!(
+        "link {}: {} -> {} [{}] {} {} {}{}",
+        link.link_id().display_short(),
+        left_display,
+        right_display,
+        link.relation.name,
+        link.verdict,
+        link.basis,
+        link.scope,
+        link.note
+            .as_deref()
+            .map(|note| format!(": {note}"))
+            .unwrap_or_default()
+    )
+}
+
 pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
     // Only claims-family records are listed; skip the large graph payloads.
     let records = corpus.load_non_graph_records()?;
@@ -221,20 +239,7 @@ pub fn list(corpus: &Corpus, json: bool) -> Result<()> {
                 if json {
                     println!("{}", serde_json::to_string(record)?);
                 } else {
-                    println!(
-                        "link {}: {} -> {} [{}] {} {} {}{}",
-                        link.link_id().display_short(),
-                        left_display,
-                        right_display,
-                        link.relation.name,
-                        link.verdict,
-                        link.basis,
-                        link.scope,
-                        link.note
-                            .as_deref()
-                            .map(|note| format!(": {note}"))
-                            .unwrap_or_default()
-                    );
+                    println!("{}", link_line(link, left_display, right_display));
                 }
             }
             Record::Check { check } => {

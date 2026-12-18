@@ -42,9 +42,9 @@ pub use claim::{Claim, ClaimSet, Relation, Witness};
 pub use closure::{ClaimGatedIndex, ClaimGatedLookup, FacetClosure};
 pub use error::ClaimsError;
 pub use link::{Link, LinkSet};
-pub use scope::{Acceptance, Basis, Domain, DomainKind, Predicate, Scope, Verdict};
+pub use scope::{Acceptance, Basis, Domain, DomainKind, Predicate, Rejection, Scope, Verdict};
 pub use subject::{ContentAlgorithm, FragmentKind, Subject};
-pub use support::{Evidence, PredicateMatch, RefutedTargets, Support, support};
+pub use support::{Evidence, LeftOut, PredicateMatch, RefutedTargets, Support, left_out, support};
 
 /// v4: fragment subjects (a node of a graph at a facet, named by its node
 /// address or its scoped digest). v3: content subjects; links, directed and

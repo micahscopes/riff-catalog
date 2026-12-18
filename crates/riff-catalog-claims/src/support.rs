@@ -25,7 +25,9 @@ use std::collections::BTreeSet;
 use riff_catalog_core::Digest;
 
 use crate::check::{Check, CheckTarget};
-use crate::scope::{Acceptance, Basis, Predicate, Scope, Verdict};
+use serde::Serialize;
+
+use crate::scope::{Acceptance, Basis, Predicate, Rejection, Scope, Verdict};
 
 /// A predicate as a reader asks for it: a name, and optionally the digest of
 /// one definition. Without a definition every definition of the name matches;
@@ -154,4 +156,58 @@ pub fn support<'a>(
         None if holds => Support::Supported,
         None => Support::Unsupported,
     }
+}
+
+/// Why a record that matches the predicate did not count as support.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOut {
+    /// A refuting check points at the record, so it is not evidence at all.
+    RemovedByCheck,
+    /// The record is itself a refutation: it blocks support instead of giving it.
+    Refutes,
+    /// See [`Rejection::BasisNotAccepted`].
+    BasisNotAccepted,
+    /// See [`Rejection::NeedsExactSubject`].
+    NeedsExactSubject,
+    /// See [`Rejection::AssumptionsNotAssumed`].
+    AssumptionsNotAssumed,
+    /// See [`Rejection::DomainNotAccepted`].
+    DomainNotAccepted,
+}
+
+impl LeftOut {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RemovedByCheck => "removed_by_check",
+            Self::Refutes => "refutes",
+            Self::BasisNotAccepted => "basis_not_accepted",
+            Self::NeedsExactSubject => "needs_exact_subject",
+            Self::AssumptionsNotAssumed => "assumptions_not_assumed",
+            Self::DomainNotAccepted => "domain_not_accepted",
+        }
+    }
+}
+
+/// For a record that matches the predicate (the caller has checked that), why
+/// it did not count as support in [`support`], or `None` when it did. It asks
+/// the same questions as [`support`] in the same order: a record a check points
+/// at is out first, then the conditions of [`Acceptance::rejection`].
+pub fn left_out(
+    record: &Evidence<'_>,
+    accept: &Acceptance,
+    refuted: &RefutedTargets,
+) -> Option<LeftOut> {
+    if refuted.contains(record.kind, &record.id) {
+        return Some(LeftOut::RemovedByCheck);
+    }
+    accept
+        .rejection(record.scope, record.verdict, record.basis, record.subject_exact)
+        .map(|rejection| match rejection {
+            Rejection::Refuted => LeftOut::Refutes,
+            Rejection::BasisNotAccepted => LeftOut::BasisNotAccepted,
+            Rejection::NeedsExactSubject => LeftOut::NeedsExactSubject,
+            Rejection::AssumptionsNotAssumed => LeftOut::AssumptionsNotAssumed,
+            Rejection::DomainNotAccepted => LeftOut::DomainNotAccepted,
+        })
 }

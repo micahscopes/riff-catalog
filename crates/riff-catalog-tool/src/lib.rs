@@ -9,7 +9,7 @@
 pub mod commands;
 
 pub use riff_catalog_store::{
-    admission, claims_cmd, corpus, declarations, derive, facet, node_diff, queries, table, view_cmd,
+    admission, claims_cmd, corpus, declarations, derive, facet, link_cmd, node_diff, queries, subject_spec, table, view_cmd,
 };
 
 pub use commands::CoreCommand;

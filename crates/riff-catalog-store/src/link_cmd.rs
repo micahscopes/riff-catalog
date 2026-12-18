@@ -1,0 +1,264 @@
+//! `link add`, `link list` and `support --subject`: links between subjects,
+//! and the support rule read for one subject over the corpus's records.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use riff_catalog_claims::{
+    Basis, ContentAlgorithm, DomainKind, LeftOut, Link, Predicate, PredicateMatch, RefutedTargets,
+    Scope, Subject, Support, Verdict, Witness, left_out, support,
+};
+use riff_catalog_core::Digest;
+use serde::Serialize;
+
+use crate::claims_cmd::link_line;
+use crate::corpus::{Corpus, Record};
+use crate::queries::acceptance;
+use crate::subject_spec::{SubjectArgs, SubjectResolver};
+
+/// The right end of a link: a subject written out, or a file to store.
+pub enum LinkEnd {
+    Subject(String),
+    /// The file is stored as a blob (blake3) and the link's right end is the
+    /// content subject of its bytes, read as `media`.
+    Blob { file: PathBuf, media: String },
+}
+
+pub struct LinkAddArgs {
+    pub relation: String,
+    pub definition: Digest,
+    pub left: String,
+    pub right: LinkEnd,
+    pub scope: Scope,
+    pub verdict: Verdict,
+    pub basis: Basis,
+    pub witness_kind: String,
+    pub witness: Vec<(String, String)>,
+    pub note: Option<String>,
+}
+
+/// Write one link and print its id.
+pub fn link_add(corpus: &Corpus, subjects: &SubjectArgs, args: &LinkAddArgs) -> Result<()> {
+    let mut resolver = SubjectResolver::new(corpus, subjects);
+    let left = resolver.resolve(&args.left)?;
+    let (right, subject, label) = match &args.right {
+        LinkEnd::Subject(text) => {
+            let right = resolver.resolve(text)?;
+            (None, right.subject, right.label)
+        }
+        LinkEnd::Blob { file, media } => {
+            let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+            let digest = corpus.put_blob(ContentAlgorithm::Blake3, &bytes)?;
+            let subject = Subject::content(ContentAlgorithm::Blake3, media.as_str(), digest)?;
+            let label = format!("{} ({media})", file.display());
+            (Some(digest), subject, label)
+        }
+    };
+    let witness = Witness::new(args.witness_kind.as_str(), args.witness.clone())?;
+    let mut link = Link::new(
+        Predicate::new(args.relation.as_str(), args.definition)?,
+        left.subject,
+        subject,
+        args.scope.clone(),
+        args.verdict,
+        args.basis,
+        witness,
+    );
+    link.note = args.note.clone();
+    let id = link.link_id();
+    let line = format!(
+        "linked: {} -> {} [{}] {} {} {}; link {}",
+        left.label,
+        label,
+        link.relation.name,
+        link.verdict,
+        link.basis,
+        link.scope,
+        id.to_hex()
+    );
+    corpus.append(
+        "links",
+        &[Record::Link { link, left_display: left.label, right_display: label }],
+    )?;
+    println!("{line}");
+    if let Some(digest) = right {
+        println!("stored blob blake3:{}", digest.to_hex());
+    }
+    Ok(())
+}
+
+/// A stored link as `link list --json` prints it.
+#[derive(Serialize)]
+pub struct LinkEntry<'a> {
+    pub link_id: Digest,
+    pub left_subject_id: Digest,
+    pub right_subject_id: Digest,
+    pub left: &'a str,
+    pub right: &'a str,
+    pub link: &'a Link,
+}
+
+pub struct LinkFilter {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// The relation's name, and optionally the digest of its definition.
+    pub relation: Option<PredicateMatch>,
+}
+
+/// List the stored links that match every filter given, in link id order.
+pub fn link_list(corpus: &Corpus, subjects: &SubjectArgs, filter: &LinkFilter, json: bool) -> Result<()> {
+    let mut resolver = SubjectResolver::new(corpus, subjects);
+    let from = filter.from.as_deref().map(|text| resolver.resolve(text)).transpose()?;
+    let to = filter.to.as_deref().map(|text| resolver.resolve(text)).transpose()?;
+    let from = from.map(|from| from.subject.subject_id());
+    let to = to.map(|to| to.subject.subject_id());
+
+    // Keyed by link id: a link written twice is one link.
+    let mut found: BTreeMap<Digest, (Link, String, String)> = BTreeMap::new();
+    for record in corpus.load_non_graph_records()? {
+        let Record::Link { link, left_display, right_display } = record else { continue };
+        if from.is_some_and(|from| link.left.subject_id() != from)
+            || to.is_some_and(|to| link.right.subject_id() != to)
+            || filter.relation.as_ref().is_some_and(|wanted| !wanted.matches(&link.relation))
+        {
+            continue;
+        }
+        found.insert(link.link_id(), (link, left_display, right_display));
+    }
+
+    if json {
+        let entries: Vec<LinkEntry<'_>> = found
+            .iter()
+            .map(|(id, (link, left, right))| LinkEntry {
+                link_id: *id,
+                left_subject_id: link.left.subject_id(),
+                right_subject_id: link.right.subject_id(),
+                left,
+                right,
+                link,
+            })
+            .collect();
+        println!("{}", serde_json::to_string(&entries)?);
+    } else if found.is_empty() {
+        println!("no links match");
+    } else {
+        for (link, left, right) in found.values() {
+            println!("{}", link_line(link, left, right));
+        }
+    }
+    Ok(())
+}
+
+pub struct SupportArgs {
+    pub subject: String,
+    pub property: String,
+    pub definition: Option<Digest>,
+    pub assume: Vec<String>,
+    pub domains: Vec<DomainKind>,
+    pub bases: Vec<Basis>,
+    pub allow_inexact_proof: bool,
+    /// The caller's statement that the subject is exact. Without it only a
+    /// content subject is.
+    pub exact: bool,
+}
+
+/// What `support --subject --json` prints.
+#[derive(Serialize)]
+pub struct SupportReport {
+    pub subject_id: Digest,
+    pub property: String,
+    pub support: SupportOutcome,
+    /// Attestations that held and that the reader counts.
+    pub counted: Vec<Digest>,
+    /// Attestations about the subject under this property that did not count.
+    pub left_out: Vec<LeftOutRecord>,
+}
+
+/// [`Support`] as JSON: `"supported"`, `"unsupported"` or `{"refuted": id}`.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportOutcome {
+    Supported,
+    Unsupported,
+    Refuted(Digest),
+}
+
+#[derive(Serialize)]
+pub struct LeftOutRecord {
+    pub id: Digest,
+    pub reason: LeftOut,
+}
+
+impl From<Support> for SupportOutcome {
+    fn from(support: Support) -> Self {
+        match support {
+            Support::Supported => Self::Supported,
+            Support::Unsupported => Self::Unsupported,
+            Support::Refuted(id) => Self::Refuted(id),
+        }
+    }
+}
+
+/// The support rule for one subject over the attestations about it and the
+/// checks. The verdict is `riff_catalog_claims::support`; the lists say which
+/// records counted and why each of the others did not.
+pub fn support_subject(corpus: &Corpus, subjects: &SubjectArgs, args: &SupportArgs, json: bool) -> Result<()> {
+    let resolved = SubjectResolver::new(corpus, subjects).resolve(&args.subject)?;
+    let subject_id = resolved.subject.subject_id();
+    let mut wanted = PredicateMatch::named(args.property.as_str());
+    if let Some(definition) = args.definition {
+        wanted = wanted.defined_as(definition);
+    }
+    let accept = acceptance(&args.assume, &args.domains, &args.bases, args.allow_inexact_proof)?;
+    let refuted = RefutedTargets::from_checks(&corpus.checks()?);
+    let exact = if args.exact { BTreeSet::from([subject_id]) } else { BTreeSet::new() };
+
+    let attestations = corpus.attestations_about(&subject_id)?;
+    let evidence: Vec<_> = attestations
+        .iter()
+        .map(|attestation| attestation.evidence(attestation.subject.is_exact_given(&exact)))
+        .collect();
+    let verdict = support(evidence.iter().copied(), &wanted, &accept, &refuted);
+
+    let mut counted = Vec::new();
+    let mut left = Vec::new();
+    for record in evidence.iter().filter(|record| wanted.matches(record.predicate)) {
+        match left_out(record, &accept, &refuted) {
+            None => counted.push(record.id),
+            Some(reason) => left.push(LeftOutRecord { id: record.id, reason }),
+        }
+    }
+    let report = SupportReport {
+        subject_id,
+        property: args.property.clone(),
+        support: verdict.into(),
+        counted,
+        left_out: left,
+    };
+
+    if json {
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(());
+    }
+    let outcome = match verdict {
+        Support::Supported => "supported".to_string(),
+        Support::Unsupported => "unsupported".to_string(),
+        Support::Refuted(id) => format!("refuted by {}", id.display_short()),
+    };
+    let mut reasons: BTreeMap<LeftOut, usize> = BTreeMap::new();
+    for record in &report.left_out {
+        *reasons.entry(record.reason).or_default() += 1;
+    }
+    let reasons: Vec<String> =
+        reasons.iter().map(|(reason, count)| format!("{count} {}", reason.as_str())).collect();
+    let left_note = if reasons.is_empty() { String::new() } else { format!(" ({})", reasons.join(", ")) };
+    println!(
+        "{}: `{}` {outcome}; {} counted, {} left out{left_note}",
+        resolved.label,
+        args.property,
+        report.counted.len(),
+        report.left_out.len(),
+    );
+    Ok(())
+}

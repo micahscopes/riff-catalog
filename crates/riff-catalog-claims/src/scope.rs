@@ -269,6 +269,12 @@ impl Verdict {
             Self::Refuted => "refuted",
         }
     }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Holds, Self::Refuted]
+            .into_iter()
+            .find(|verdict| verdict.as_str() == text)
+    }
 }
 
 impl fmt::Display for Verdict {
@@ -312,7 +318,53 @@ impl Default for Acceptance {
     }
 }
 
+/// The first condition of [`Acceptance`] that a record fails, in the order the
+/// conditions are tested.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    /// The record's verdict is `refuted`, which never counts as support.
+    Refuted,
+    /// The record's basis is not one the reader counts.
+    BasisNotAccepted,
+    /// The record's basis counts only for an exact subject, and the subject is
+    /// not exact.
+    NeedsExactSubject,
+    /// The record is conditional on a root the reader did not assume.
+    AssumptionsNotAssumed,
+    /// The kind of input set the record covers is not one the reader counts.
+    DomainNotAccepted,
+}
+
 impl Acceptance {
+    /// The first condition a record with this scope, verdict and basis fails,
+    /// or `None` when it counts as support. This is the one home of the
+    /// conditions: [`Acceptance::accepts`] is defined by it.
+    pub fn rejection(
+        &self,
+        scope: &Scope,
+        verdict: Verdict,
+        basis: Basis,
+        subject_exact: bool,
+    ) -> Option<Rejection> {
+        if verdict != Verdict::Holds {
+            Some(Rejection::Refuted)
+        } else if !self.bases.contains(&basis) {
+            Some(Rejection::BasisNotAccepted)
+        } else if !subject_exact && self.exact_bases.contains(&basis) {
+            Some(Rejection::NeedsExactSubject)
+        } else if scope
+            .assumptions
+            .as_ref()
+            .is_some_and(|root| !self.assumed_roots.contains(root))
+        {
+            Some(Rejection::AssumptionsNotAssumed)
+        } else if !self.domains.contains(&scope.domain.kind()) {
+            Some(Rejection::DomainNotAccepted)
+        } else {
+            None
+        }
+    }
+
     /// Whether a record with this scope, verdict and basis counts as support.
     /// A refuted record never does (invariant L6). `subject_exact` says whether
     /// the record's subject is exact: a basis in `exact_bases` counts only
@@ -324,13 +376,6 @@ impl Acceptance {
         basis: Basis,
         subject_exact: bool,
     ) -> bool {
-        verdict == Verdict::Holds
-            && self.bases.contains(&basis)
-            && (subject_exact || !self.exact_bases.contains(&basis))
-            && scope
-                .assumptions
-                .as_ref()
-                .is_none_or(|root| self.assumed_roots.contains(root))
-            && self.domains.contains(&scope.domain.kind())
+        self.rejection(scope, verdict, basis, subject_exact).is_none()
     }
 }

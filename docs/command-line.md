@@ -42,6 +42,8 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `view` | applies a saved graph transform and stores the results |
 | `derive` | stores a copy of units in which chosen edge roles count as dependencies, beside the originals |
 | `claim`, `attest` | records that two addresses are equivalent, or that one subject has a property, with the evidence; see [claims](claims.md) |
+| `link add`, `link list` | records and lists directed links between subjects (stored rows, files, fragments), and can store a file as the right end; see [claims](claims.md#naming-a-subject-on-the-command-line) |
+| `support` | what the attestations about one subject say about a property, which of them count and why the others do not |
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
 

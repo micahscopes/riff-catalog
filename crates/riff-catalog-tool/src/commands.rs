@@ -6,12 +6,14 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
-use riff_catalog_claims::{Basis, DomainKind};
+use riff_catalog_claims::{Basis, Domain, DomainKind, PredicateMatch, Scope, Verdict};
 use riff_catalog_core::{Digest, RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
+use crate::link_cmd::{LinkAddArgs, LinkEnd, LinkFilter, SupportArgs};
 use crate::queries::QueryArgs;
-use crate::{admission, claims_cmd, derive, node_diff, queries, view_cmd};
+use crate::subject_spec::SubjectArgs;
+use crate::{admission, claims_cmd, derive, link_cmd, node_diff, queries, view_cmd};
 
 #[derive(Subcommand)]
 pub enum CoreCommand {
@@ -136,6 +138,14 @@ pub enum CoreCommand {
         #[command(subcommand)]
         action: AttestAction,
     },
+    /// Directed links between subjects: graph addresses, files and fragments.
+    Link {
+        #[command(subcommand)]
+        action: LinkAction,
+    },
+    /// What the attestations about one subject say about a property, and which
+    /// of them count.
+    Support(Box<SupportFlags>),
 }
 
 #[derive(Subcommand)]
@@ -262,6 +272,177 @@ pub enum AttestAction {
     List,
 }
 
+/// Where the stored rows behind `row:` and fragment subjects are read from.
+/// A subject is written `row:SELECTOR`, `content:ALGORITHM:MEDIA:HEX`,
+/// `reached:FACET:HEX` or `scoped:DIMENSION:HEX`; see `docs/claims.md`.
+#[derive(Args)]
+pub struct SubjectFlags {
+    /// The population a `row:` or fragment subject is read from, e.g. `yul-fn`.
+    #[arg(long)]
+    pub unit: Option<String>,
+    /// identity | shape
+    #[arg(long, default_value = "shape")]
+    pub mode: String,
+    /// The facet of a `row:` subject.
+    #[arg(long, default_value = "structure")]
+    pub facet: String,
+    /// Read the hash policy of a fragment's facet from the rows of this recipe
+    /// only. Needed when the unit holds rows of more than one.
+    #[arg(long)]
+    pub recipe: Option<String>,
+}
+
+impl SubjectFlags {
+    fn into_args(self) -> SubjectArgs {
+        SubjectArgs { unit: self.unit, mode: self.mode, facet: self.facet, recipe: self.recipe }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum LinkAction {
+    /// Record that the left subject is related to the right one. Prints the link id.
+    Add {
+        /// A subject, as `row:SELECTOR`, `content:ALGORITHM:MEDIA:HEX`,
+        /// `reached:FACET:HEX` or `scoped:DIMENSION:HEX`.
+        #[arg(long)]
+        left: String,
+        /// The right subject, written as `--left` is.
+        #[arg(long, required_unless_present = "right_blob", conflicts_with = "right_blob")]
+        right: Option<String>,
+        /// Store this file in the corpus and use its bytes (a content subject
+        /// under blake3, read as `--media`) as the right subject.
+        #[arg(long, requires = "media")]
+        right_blob: Option<PathBuf>,
+        /// The media name of `--right-blob`, e.g. `evm-runtime/1`.
+        #[arg(long, requires = "right_blob")]
+        media: Option<String>,
+        /// The relation's name.
+        #[arg(long)]
+        relation: String,
+        /// Digest (hex) of the relation's definition. A changed definition
+        /// makes different links.
+        #[arg(long)]
+        definition: String,
+        /// Root (hex) of the assumption set the link is conditional on.
+        #[arg(long)]
+        assumptions: Option<String>,
+        /// The link covers exactly a listed set of inputs: ROOT:COUNT (root in hex).
+        #[arg(long, conflicts_with = "generated")]
+        listed: Option<String>,
+        /// The link covers inputs drawn by a generator: GENERATOR:SEED:COUNT (generator in hex).
+        #[arg(long)]
+        generated: Option<String>,
+        /// holds | refuted
+        #[arg(long, default_value = "holds", value_parser = parse_verdict)]
+        verdict: Verdict,
+        /// How it was established: proof, proof_with_evaluation, test or run.
+        #[arg(long, value_parser = parse_basis)]
+        basis: Basis,
+        #[arg(long, default_value = "note")]
+        witness_kind: String,
+        /// Witness payload entries, ordered: key=value (repeatable).
+        #[arg(long = "witness")]
+        witness: Vec<String>,
+        #[arg(long)]
+        note: Option<String>,
+        #[command(flatten)]
+        at: SubjectFlags,
+    },
+    /// List stored links, in link id order.
+    List {
+        /// Only links whose left subject is this one (written as `link add --left`).
+        #[arg(long)]
+        from: Option<String>,
+        /// Only links whose right subject is this one.
+        #[arg(long)]
+        to: Option<String>,
+        /// Only links of this relation name.
+        #[arg(long)]
+        relation: Option<String>,
+        /// With --relation: only links under this definition of the relation (hex).
+        #[arg(long, requires = "relation")]
+        definition: Option<String>,
+        #[command(flatten)]
+        at: SubjectFlags,
+    },
+}
+
+#[derive(Args)]
+pub struct SupportFlags {
+    /// The subject, as `row:SELECTOR`, `content:ALGORITHM:MEDIA:HEX`,
+    /// `reached:FACET:HEX` or `scoped:DIMENSION:HEX`.
+    #[arg(long)]
+    pub subject: String,
+    /// The property to ask about.
+    #[arg(long)]
+    pub require: String,
+    /// Rely only on records under this definition of the property (hex).
+    #[arg(long)]
+    pub definition: Option<String>,
+    /// Assumption roots (hex, repeatable) the reader accepts.
+    #[arg(long)]
+    pub assume: Vec<String>,
+    /// Count only attestations about these kinds of input set, comma separated
+    /// (all, listed, generated). Exactly these. Default: all.
+    #[arg(long, value_delimiter = ',', value_parser = parse_domain_kind)]
+    pub domains: Vec<DomainKind>,
+    /// Count only attestations on these bases, comma separated. Default: every basis.
+    #[arg(long, value_delimiter = ',', value_parser = parse_basis)]
+    pub basis: Vec<Basis>,
+    /// Also count proof-basis attestations about subjects that are not exact.
+    #[arg(long)]
+    pub allow_inexact_proof: bool,
+    /// The caller's statement that the subject is exact (an address or fragment
+    /// it has checked). Without it only a content subject is.
+    #[arg(long)]
+    pub exact: bool,
+    #[command(flatten)]
+    pub at: SubjectFlags,
+}
+
+fn parse_verdict(text: &str) -> Result<Verdict, String> {
+    Verdict::parse(text).ok_or_else(|| format!("unknown verdict `{text}` (expected holds or refuted)"))
+}
+
+fn parse_digest(what: &str, hex: &str) -> Result<Digest> {
+    Digest::from_hex(hex)
+        .map_err(|_| anyhow::anyhow!("{what} `{hex}` is not a digest: expected 64 lowercase hex digits"))
+}
+
+fn parse_count(what: &str, text: &str) -> Result<u64> {
+    match text.parse::<u64>() {
+        Ok(count) if count > 0 => Ok(count),
+        _ => anyhow::bail!("{what} `{text}` is not a count of at least 1"),
+    }
+}
+
+/// The scope a link is written under, from `--assumptions`, `--listed` and
+/// `--generated`; none of them is every input, unconditionally.
+fn link_scope(assumptions: Option<&str>, listed: Option<&str>, generated: Option<&str>) -> Result<Scope> {
+    let assumptions = assumptions.map(|hex| parse_digest("--assumptions", hex)).transpose()?;
+    let domain = match (listed, generated) {
+        (Some(listed), _) => {
+            let Some((root, count)) = listed.split_once(':') else {
+                anyhow::bail!("--listed expects ROOT:COUNT, got `{listed}`");
+            };
+            Domain::Listed { root: parse_digest("--listed root", root)?, count: parse_count("--listed count", count)? }
+        }
+        (None, Some(generated)) => {
+            let parts: Vec<&str> = generated.split(':').collect();
+            let [generator, seed, count] = parts[..] else {
+                anyhow::bail!("--generated expects GENERATOR:SEED:COUNT, got `{generated}`");
+            };
+            Domain::Generated {
+                generator: parse_digest("--generated generator", generator)?,
+                seed: seed.parse().map_err(|_| anyhow::anyhow!("--generated seed `{seed}` is not a number"))?,
+                count: parse_count("--generated count", count)?,
+            }
+        }
+        (None, None) => Domain::All,
+    };
+    Ok(Scope { assumptions, domain })
+}
+
 #[derive(Args)]
 pub struct AssertFlags {
     #[arg(long)]
@@ -279,22 +460,24 @@ pub struct AssertFlags {
     pub note: Option<String>,
 }
 
+fn parse_witness(entries: &[String]) -> Result<Vec<(String, String)>> {
+    entries
+        .iter()
+        .map(|entry| match entry.split_once('=') {
+            Some((key, value)) => Ok((key.to_string(), value.to_string())),
+            None => anyhow::bail!("--witness expects key=value, got `{entry}`"),
+        })
+        .collect()
+}
+
 impl AssertFlags {
     fn into_args(self) -> Result<claims_cmd::AssertArgs> {
-        let witness = self
-            .witness
-            .iter()
-            .map(|entry| match entry.split_once('=') {
-                Some((key, value)) => Ok((key.to_string(), value.to_string())),
-                None => anyhow::bail!("--witness expects key=value, got `{entry}`"),
-            })
-            .collect::<Result<Vec<_>>>()?;
         Ok(claims_cmd::AssertArgs {
             unit: self.unit,
             mode: self.mode,
             facet: self.facet,
             witness_kind: self.witness_kind,
-            witness,
+            witness: parse_witness(&self.witness)?,
             note: self.note,
         })
     }
@@ -411,5 +594,67 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
             }
             AttestAction::List => claims_cmd::list(corpus, json),
         },
+        CoreCommand::Link { action } => match action {
+            LinkAction::Add {
+                left,
+                right,
+                right_blob,
+                media,
+                relation,
+                definition,
+                assumptions,
+                listed,
+                generated,
+                verdict,
+                basis,
+                witness_kind,
+                witness,
+                note,
+                at,
+            } => {
+                let right = match (right, right_blob, media) {
+                    (_, Some(file), Some(media)) => LinkEnd::Blob { file, media },
+                    (Some(right), _, _) => LinkEnd::Subject(right),
+                    _ => anyhow::bail!("link add needs --right, or --right-blob with --media"),
+                };
+                let args = LinkAddArgs {
+                    relation,
+                    definition: parse_digest("--definition", &definition)?,
+                    left,
+                    right,
+                    scope: link_scope(assumptions.as_deref(), listed.as_deref(), generated.as_deref())?,
+                    verdict,
+                    basis,
+                    witness_kind,
+                    witness: parse_witness(&witness)?,
+                    note,
+                };
+                link_cmd::link_add(corpus, &at.into_args(), &args)
+            }
+            LinkAction::List { from, to, relation, definition, at } => {
+                let relation = match (relation, definition) {
+                    (Some(name), Some(definition)) => {
+                        Some(PredicateMatch::named(name).defined_as(parse_digest("--definition", &definition)?))
+                    }
+                    (Some(name), None) => Some(PredicateMatch::named(name)),
+                    (None, _) => None,
+                };
+                link_cmd::link_list(corpus, &at.into_args(), &LinkFilter { from, to, relation }, json)
+            }
+        },
+        CoreCommand::Support(flags) => {
+            let flags = *flags;
+            let args = SupportArgs {
+                subject: flags.subject,
+                property: flags.require,
+                definition: flags.definition.as_deref().map(|hex| parse_digest("--definition", hex)).transpose()?,
+                assume: flags.assume,
+                domains: flags.domains,
+                bases: flags.basis,
+                allow_inexact_proof: flags.allow_inexact_proof,
+                exact: flags.exact,
+            };
+            link_cmd::support_subject(corpus, &flags.at.into_args(), &args, json)
+        }
     }
 }

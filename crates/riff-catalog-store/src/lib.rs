@@ -12,9 +12,11 @@ pub mod corpus;
 pub mod declarations;
 pub mod derive;
 pub mod facet;
+pub mod link_cmd;
 pub mod node_diff;
 pub mod queries;
 mod subject_index;
+pub mod subject_spec;
 pub mod table;
 pub mod view_cmd;
 
