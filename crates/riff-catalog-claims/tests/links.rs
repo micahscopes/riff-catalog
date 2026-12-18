@@ -63,6 +63,7 @@ fn permits(set: &AttestationSet, property: &str, subject: &Digest, accept: &Acce
         subject,
         accept,
         &RefutedTargets::none(),
+        &BTreeSet::new(),
     )
 }
 
@@ -72,6 +73,7 @@ fn permitted(set: &AttestationSet, property: &str, accept: &Acceptance) -> BTree
         &PredicateMatch::named(property),
         accept,
         &RefutedTargets::none(),
+        &BTreeSet::new(),
     )
     .permitted
 }
@@ -503,19 +505,19 @@ fn a_refuting_record_blocks_a_holding_one() {
 
     // The holding record alone permits; beside the refuting one it does not,
     // and the gate says the subject is blocked, not merely unattested.
-    assert!(attestations(&[&holding]).permits(&wanted, &id, &default, &none));
+    assert!(attestations(&[&holding]).permits(&wanted, &id, &default, &none, &BTreeSet::new()));
     let both = attestations(&[&holding, &refuting]);
-    assert!(!both.permits(&wanted, &id, &default, &none));
+    assert!(!both.permits(&wanted, &id, &default, &none, &BTreeSet::new()));
     assert_eq!(
-        both.support_for(&wanted, &id, &default, &none),
+        both.support_for(&wanted, &id, &default, &none, &BTreeSet::new()),
         Support::Refuted(refuting.attestation_id())
     );
-    let gate = both.gate(&wanted, &default, &none);
+    let gate = both.gate(&wanted, &default, &none, &BTreeSet::new());
     assert!(gate.permitted.is_empty());
     assert_eq!(gate.blocked, [id].into());
     assert!(
         attestations(&[&holding])
-            .gate(&wanted, &default, &none)
+            .gate(&wanted, &default, &none, &BTreeSet::new())
             .blocked
             .is_empty()
     );
@@ -526,7 +528,7 @@ fn a_refuting_record_blocks_a_holding_one() {
         bases: [Basis::Proof].into(),
         ..Acceptance::default()
     };
-    assert!(!both.permits(&wanted, &id, &proof_only, &none));
+    assert!(!both.permits(&wanted, &id, &proof_only, &none, &BTreeSet::new()));
     let root = set_root([digest(0x41)]);
     let conditional = Scope {
         assumptions: Some(root),
@@ -534,7 +536,13 @@ fn a_refuting_record_blocks_a_holding_one() {
     };
     for scope in [conditional, listed(3)] {
         let elsewhere = attestation(&subject, scope, Verdict::Refuted, Basis::Test);
-        assert!(!attestations(&[&holding, &elsewhere]).permits(&wanted, &id, &default, &none));
+        assert!(!attestations(&[&holding, &elsewhere]).permits(
+            &wanted,
+            &id,
+            &default,
+            &none,
+            &BTreeSet::new()
+        ));
     }
 
     // It blocks only its own subject and its own property.
@@ -547,7 +555,13 @@ fn a_refuting_record_blocks_a_holding_one() {
     let mut other_property = refuting.clone();
     other_property.property = Predicate::new("equivm/other", digest(0x60)).unwrap();
     for unrelated in [&other_subject, &other_property] {
-        assert!(attestations(&[&holding, unrelated]).permits(&wanted, &id, &default, &none));
+        assert!(attestations(&[&holding, unrelated]).permits(
+            &wanted,
+            &id,
+            &default,
+            &none,
+            &BTreeSet::new()
+        ));
     }
 }
 
@@ -588,18 +602,24 @@ fn a_refuting_check_removes_the_record_it_points_at() {
     // Without the check the proof record permits; with a refuting check on it,
     // nothing is left, and the subject is unattested rather than blocked.
     let alone = attestations(&[&by_proof]);
-    assert!(alone.permits(&wanted, &id, &default, &none));
+    assert!(alone.permits(&wanted, &id, &default, &none, &BTreeSet::new()));
     let refuted = after(CheckTarget::Attestation, proof_id, Verdict::Refuted);
-    assert!(!alone.permits(&wanted, &id, &default, &refuted));
+    assert!(!alone.permits(&wanted, &id, &default, &refuted, &BTreeSet::new()));
     assert_eq!(
-        alone.support_for(&wanted, &id, &default, &refuted),
+        alone.support_for(&wanted, &id, &default, &refuted, &BTreeSet::new()),
         Support::Unsupported
     );
-    let gate = alone.gate(&wanted, &default, &refuted);
+    let gate = alone.gate(&wanted, &default, &refuted, &BTreeSet::new());
     assert!(gate.permitted.is_empty() && gate.blocked.is_empty());
 
     // It removes that record only: another holding record still stands.
-    assert!(attestations(&[&by_proof, &by_test]).permits(&wanted, &id, &default, &refuted));
+    assert!(attestations(&[&by_proof, &by_test]).permits(
+        &wanted,
+        &id,
+        &default,
+        &refuted,
+        &BTreeSet::new()
+    ));
 
     // A confirming check, a check of another kind, and a check of another
     // record change nothing.
@@ -612,18 +632,24 @@ fn a_refuting_check_removes_the_record_it_points_at() {
             Verdict::Refuted,
         ),
     ] {
-        assert!(alone.permits(&wanted, &id, &default, &unchanged));
+        assert!(alone.permits(&wanted, &id, &default, &unchanged, &BTreeSet::new()));
     }
 
     // A refuting record that a refuting check points at no longer blocks.
     let with_refuting = attestations(&[&by_proof, &refuting]);
-    assert!(!with_refuting.permits(&wanted, &id, &default, &none));
+    assert!(!with_refuting.permits(&wanted, &id, &default, &none, &BTreeSet::new()));
     let refutation_refuted = after(
         CheckTarget::Attestation,
         refuting.attestation_id(),
         Verdict::Refuted,
     );
-    assert!(with_refuting.permits(&wanted, &id, &default, &refutation_refuted));
+    assert!(with_refuting.permits(
+        &wanted,
+        &id,
+        &default,
+        &refutation_refuted,
+        &BTreeSet::new()
+    ));
 }
 
 /// A predicate with another definition is another record: pinning the
@@ -646,19 +672,43 @@ fn the_gate_can_pin_a_definition() {
 
     // A record under the old definition supports the name, not the new one.
     let old_holds = attestations(&[&under(old, Verdict::Holds)]);
-    assert!(old_holds.permits(&name(), &id, &default, &none));
-    assert!(old_holds.permits(&name().defined_as(old), &id, &default, &none));
-    assert!(!old_holds.permits(&name().defined_as(new), &id, &default, &none));
+    assert!(old_holds.permits(&name(), &id, &default, &none, &BTreeSet::new()));
+    assert!(old_holds.permits(
+        &name().defined_as(old),
+        &id,
+        &default,
+        &none,
+        &BTreeSet::new()
+    ));
+    assert!(!old_holds.permits(
+        &name().defined_as(new),
+        &id,
+        &default,
+        &none,
+        &BTreeSet::new()
+    ));
 
     // A refutation under the new definition blocks the name and the new
     // definition, and leaves a holding record under the old one alone.
     let mixed = attestations(&[&under(old, Verdict::Holds), &under(new, Verdict::Refuted)]);
-    assert!(!mixed.permits(&name(), &id, &default, &none));
-    assert!(!mixed.permits(&name().defined_as(new), &id, &default, &none));
-    assert!(mixed.permits(&name().defined_as(old), &id, &default, &none));
+    assert!(!mixed.permits(&name(), &id, &default, &none, &BTreeSet::new()));
+    assert!(!mixed.permits(
+        &name().defined_as(new),
+        &id,
+        &default,
+        &none,
+        &BTreeSet::new()
+    ));
+    assert!(mixed.permits(
+        &name().defined_as(old),
+        &id,
+        &default,
+        &none,
+        &BTreeSet::new()
+    ));
     assert!(
         mixed
-            .gate(&name().defined_as(old), &default, &none)
+            .gate(&name().defined_as(old), &default, &none, &BTreeSet::new())
             .blocked
             .is_empty()
     );
@@ -677,7 +727,8 @@ fn the_same_rule_reads_links() {
     let wanted = PredicateMatch::named("solcore-bridges/linked-scalar");
     let rule = |links: &[&Link], refuted: &RefutedTargets| {
         support(
-            links.iter().map(|link| link.evidence()),
+            // Content subjects are exact.
+            links.iter().map(|link| link.evidence(true)),
             &wanted,
             &Acceptance::default(),
             refuted,

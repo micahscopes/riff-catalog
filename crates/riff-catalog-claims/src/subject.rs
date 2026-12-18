@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use riff_catalog_core::meta::MetaRecord;
@@ -53,6 +55,17 @@ impl Subject {
             media: Name::new(media, "content media").map_err(crate::ClaimsError::Core)?,
             digest,
         })
+    }
+
+    /// Whether this subject is exact: a content subject always is (exact
+    /// bytes), and an address is when its subject id is in `exact`, the ids of
+    /// the address subjects the caller knows to be exact. An address the
+    /// caller does not list claims nothing.
+    pub fn is_exact_given(&self, exact: &BTreeSet<Digest>) -> bool {
+        match self {
+            Self::Content { .. } => true,
+            Self::Address(_) => exact.contains(&self.subject_id()),
+        }
     }
 
     /// The digest records use to refer to this subject.

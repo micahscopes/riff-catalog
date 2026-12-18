@@ -10,7 +10,9 @@ use riff_catalog_claims::{
 use riff_catalog_core::{Digest, Dimension, Facet};
 
 use crate::corpus::{Corpus, DigestRow, matches_selector};
-use crate::facet::{address_of, facet_address_of, facet_for_row, parse_facet_dimensions};
+use crate::facet::{
+    address_of, facet_address_of, facet_exact_of, facet_for_row, parse_facet_dimensions,
+};
 use crate::table::Table;
 
 pub struct QueryArgs {
@@ -32,6 +34,9 @@ pub struct QueryArgs {
     pub domains: Vec<DomainKind>,
     /// The bases the gate counts; empty means every basis.
     pub bases: Vec<Basis>,
+    /// With `require`: also count proof-basis attestations about addresses
+    /// that are not exact. By default a proof counts only for an exact address.
+    pub allow_inexact_proof: bool,
 }
 
 impl QueryArgs {
@@ -112,7 +117,7 @@ pub fn bucket(
         None
     };
 
-    let gate = attestation_gate(corpus, args)?;
+    let gate = attestation_gate(corpus, args, &rows, &dimensions)?;
 
     let mut classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
     let mut excluded = Excluded::default();
@@ -176,9 +181,10 @@ pub fn bucket(
             mode = args.mode,
             gate = match &args.require {
                 Some(property) => format!(
-                    "; {} rows excluded (lack `{property}`{})",
+                    "; {} rows excluded (lack `{property}`{}{})",
                     excluded.rows,
-                    excluded.blocked_note()
+                    excluded.blocked_note(),
+                    excluded.inexact_note()
                 ),
                 None => String::new(),
             },
@@ -188,9 +194,10 @@ pub fn bucket(
     Ok(())
 }
 
-/// What the querier is willing to rely on: the `--assume` roots, `--domains`
-/// and `--basis`. Nothing is accepted by default beyond unconditional records
-/// about every input.
+/// What the querier is willing to rely on: the `--assume` roots, `--domains`,
+/// `--basis` and `--allow-inexact-proof`. Nothing is accepted by default beyond
+/// unconditional records about every input, with a proof counted only for an
+/// exact address.
 fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
     let bases = if args.bases.is_empty() {
         Acceptance::default().bases
@@ -202,10 +209,16 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
     } else {
         args.domains.iter().copied().collect()
     };
+    let exact_bases = if args.allow_inexact_proof {
+        BTreeSet::new()
+    } else {
+        Acceptance::default().exact_bases
+    };
     Ok(Acceptance {
         assumed_roots: assumed_roots(&args.assume)?,
         domains,
         bases,
+        exact_bases,
     })
 }
 
@@ -214,7 +227,16 @@ fn acceptance(args: &QueryArgs) -> Result<Acceptance> {
 /// blocks, as subject ids. The rule is `riff_catalog_claims::support`, the one
 /// a status that reads the same records uses. Shared by bucket AND overlap:
 /// overlap silently bypassing the gate was external review pass 2's P1.
-fn attestation_gate(corpus: &Corpus, args: &QueryArgs) -> Result<Option<Gate>> {
+///
+/// `rows` are the rows the query considers. An address subject is exact when a
+/// row at the query's facet says so (`facet_exact_of`); a row stored without
+/// exactness bits claims nothing.
+fn attestation_gate(
+    corpus: &Corpus,
+    args: &QueryArgs,
+    rows: &[DigestRow],
+    dimensions: &BTreeSet<Dimension>,
+) -> Result<Option<Gate>> {
     let Some(property) = &args.require else {
         return Ok(None);
     };
@@ -227,15 +249,28 @@ fn attestation_gate(corpus: &Corpus, args: &QueryArgs) -> Result<Option<Gate>> {
     if let Some(definition) = &args.definition {
         wanted = wanted.defined_as(Digest::from_hex(definition)?);
     }
-    Ok(Some(set.gate(&wanted, &acceptance(args)?, &refuted)))
+    let mut exact = BTreeSet::new();
+    for row in rows {
+        if facet_exact_of(row, dimensions)? {
+            exact.insert(row_subject_id(row, dimensions)?);
+        }
+    }
+    Ok(Some(set.gate(
+        &wanted,
+        &acceptance(args)?,
+        &refuted,
+        &exact,
+    )))
 }
 
-/// The rows the attestation gate left out, and how many of those it left out
-/// because a refuting record or check blocks them.
+/// The rows the attestation gate left out, how many of those it left out
+/// because a refuting record or check blocks them, and how many because only a
+/// proof about an address that is not exact stands in the way.
 #[derive(Default)]
 struct Excluded {
     rows: usize,
     blocked: usize,
+    inexact: usize,
 }
 
 impl Excluded {
@@ -247,6 +282,8 @@ impl Excluded {
         self.rows += 1;
         if gate.blocked.contains(&subject) {
             self.blocked += 1;
+        } else if gate.inexact.contains(&subject) {
+            self.inexact += 1;
         }
         false
     }
@@ -256,6 +293,15 @@ impl Excluded {
         match self.blocked {
             0 => String::new(),
             n => format!("; {n} of them blocked by a refuting record or check"),
+        }
+    }
+
+    /// `; 1 of them have only proof-basis records about an inexact address`,
+    /// or nothing.
+    fn inexact_note(&self) -> String {
+        match self.inexact {
+            0 => String::new(),
+            n => format!("; {n} of them have only proof-basis records about an inexact address"),
         }
     }
 }
@@ -286,7 +332,7 @@ pub fn overlap(
         None
     };
 
-    let gate = attestation_gate(corpus, args)?;
+    let gate = attestation_gate(corpus, args, &rows, &dimensions)?;
 
     let mut left_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
     let mut right_classes: BTreeMap<Digest, Vec<&DigestRow>> = BTreeMap::new();
@@ -312,10 +358,11 @@ pub fn overlap(
     }
     if excluded.rows > 0 {
         eprintln!(
-            "note: {} rows excluded by --require {}{}",
+            "note: {} rows excluded by --require {}{}{}",
             excluded.rows,
             args.require.as_deref().unwrap_or_default(),
-            excluded.blocked_note()
+            excluded.blocked_note(),
+            excluded.inexact_note()
         );
     }
 

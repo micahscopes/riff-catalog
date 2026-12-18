@@ -8,7 +8,7 @@ use riff_catalog_claims::{
     Scope, Subject, Verdict, Witness,
 };
 use riff_catalog_core::{
-    Digest, Dimension, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl,
+    Digest, Dimension, EdgeRole, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl,
     Status, Unit, write_units,
 };
 use riff_catalog_tool::corpus::{Corpus, Record};
@@ -64,9 +64,46 @@ fn unit(name: &str, ops: &[&str]) -> Unit {
     }
 }
 
-fn declaration() -> RecipeDecl {
+/// A unit whose two `toy.op` nodes agree in every fact and are reached by the
+/// same kind of edge from the root, so nothing tells them apart. Under free
+/// keys its shape is not discrete, so its address at `structure` is not exact:
+/// equal addresses do not prove the same graph.
+fn symmetric_unit(name: &str) -> Unit {
+    let key = |local: &str| NodeKey::entity(EntityKey::new("toy.node", name, local).unwrap());
+    let mut graph = Graph::new(
+        GraphKey::new(EntityKey::new("toy.fn", "program", name).unwrap(), "fn").unwrap(),
+    );
+    let root = key("fn");
+    graph.add_node(root.clone(), "toy.fn").unwrap();
+    graph
+        .add_field(&root, Dimension::Names, "name", name)
+        .unwrap();
+    for local in ["left", "right"] {
+        graph.add_node(key(local), "toy.op").unwrap();
+        graph
+            .add_field(&key(local), Dimension::Structure, "op", "add")
+            .unwrap();
+        graph
+            .add_edge(&root, "uses", &key(local), EdgeRole::Data)
+            .unwrap();
+    }
+    Unit {
+        recipe: Name::new(RECIPE, "recipe").unwrap(),
+        population: Name::new("toy-fn", "population").unwrap(),
+        name: name.to_string(),
+        status: Status::Final,
+        graph,
+    }
+}
+
+/// The declaration inferred from two sample graphs and the units to be added.
+fn declaration(units: &[Unit]) -> RecipeDecl {
     let samples = [toy("a", &["add", "mul"]), toy("b", &[])];
-    RecipeDecl::infer(RECIPE, samples.iter()).unwrap()
+    RecipeDecl::infer(
+        RECIPE,
+        samples.iter().chain(units.iter().map(|unit| &unit.graph)),
+    )
+    .unwrap()
 }
 
 /// A line of the pre-version-3 attestation format: a graph address as the
@@ -99,17 +136,17 @@ struct Cli {
 
 impl Cli {
     fn new(tag: &str) -> Self {
+        Self::with_units(tag, &[unit("f", &["add", "mul"]), unit("g", &["mul"])])
+    }
+
+    fn with_units(tag: &str, units: &[Unit]) -> Self {
         let scratch = Scratch::new(tag);
-        let units = scratch.0.join("units.jsonl");
-        std::fs::write(
-            &units,
-            write_units(&[unit("f", &["add", "mul"]), unit("g", &["mul"])]),
-        )
-        .unwrap();
+        let units_file = scratch.0.join("units.jsonl");
+        std::fs::write(&units_file, write_units(units)).unwrap();
         let declaration_file = scratch.0.join("declaration.json");
         std::fs::write(
             &declaration_file,
-            serde_json::to_string(&declaration()).unwrap(),
+            serde_json::to_string(&declaration(units)).unwrap(),
         )
         .unwrap();
         let corpus = scratch.0.join("corpus");
@@ -123,7 +160,7 @@ impl Cli {
             declaration_file.to_str().unwrap(),
             "--world",
             "w",
-            units.to_str().unwrap(),
+            units_file.to_str().unwrap(),
         ]);
         cli
     }
@@ -779,4 +816,84 @@ fn a_refused_record_stops_the_gate() {
     assert!(!success, "{text}");
     assert!(text.contains("attestations.jsonl:2"), "{text}");
     assert!(text.contains("re-assert from receipts"), "{text}");
+}
+
+/// A proof is about every graph with the address, so `--require` counts it
+/// only for an exact address: `f` has a rigid shape and `h` has two
+/// indistinguishable nodes. A test record carries both, and
+/// `--allow-inexact-proof` counts the proof about `h`. Catches a gate that
+/// counts a proof about an address that equal graphs may not share, one that
+/// leaves out a test record for the same reason, and an output that does not
+/// say why the row is gone.
+#[test]
+fn exactness_proof_counts_only_for_an_exact_address_at_the_tool() {
+    let note = "1 of them have only proof-basis records about an inexact address";
+    let definition = "ab".repeat(32);
+    let setup = |tag: &str, basis: &str| {
+        let cli = Cli::with_units(
+            tag,
+            &[unit("f", &["add", "mul"]), symmetric_unit("h")],
+        );
+        for subject in ["w::=f", "w::=h"] {
+            let (success, text) =
+                cli.attest(subject, &["--definition", &definition, "--basis", basis]);
+            assert!(success, "{text}");
+        }
+        cli
+    };
+    let overlap = |cli: &Cli, extra: &[&str]| {
+        let mut args = vec![
+            "overlap", "w::=f", "w::=h", "--unit", "toy-fn", "--facet", "structure",
+            "--require", "verified",
+        ];
+        args.extend_from_slice(extra);
+        cli.ok(&args)
+    };
+
+    let cli = setup("exactness-proof", "proof");
+    let kept = cli.bucket(&[]);
+    assert!(
+        kept.contains("1 toy-fn graphs") && kept.contains("1 rows excluded"),
+        "{kept}"
+    );
+    assert!(kept.contains(note), "{kept}");
+    assert!(!kept.contains("blocked"), "{kept}");
+    let seen = overlap(&cli, &[]);
+    assert!(
+        seen.contains("1 rows excluded by --require verified") && seen.contains(note),
+        "{seen}"
+    );
+    assert!(seen.contains("A: 1 classes, B: 0 classes"), "{seen}");
+
+    // With the opt-out both rows count and nothing is said.
+    let both = cli.bucket(&["--allow-inexact-proof"]);
+    assert!(
+        both.contains("2 toy-fn graphs") && both.contains("0 rows excluded"),
+        "{both}"
+    );
+    assert!(!both.contains("inexact"), "{both}");
+    let seen = overlap(&cli, &["--allow-inexact-proof"]);
+    assert!(seen.contains("A: 1 classes, B: 1 classes"), "{seen}");
+    assert!(!seen.contains("inexact") && !seen.contains("excluded"), "{seen}");
+
+    // The proof about `h` is the only thing the flag changes: it needs
+    // `--require`, and `--basis` still narrows what counts.
+    let (success, text) = cli.run(&[
+        "bucket", "--unit", "toy-fn", "--facet", "structure", "--allow-inexact-proof",
+    ]);
+    assert!(!success && text.contains("--require"), "{text}");
+    let narrowed = cli.bucket(&["--allow-inexact-proof", "--basis", "test"]);
+    assert!(narrowed.contains("0 toy-fn graphs"), "{narrowed}");
+
+    // A test record names the inputs it covers and needs no exact address.
+    let cli = setup("exactness-test", "test");
+    let kept = cli.bucket(&[]);
+    assert!(
+        kept.contains("2 toy-fn graphs") && kept.contains("0 rows excluded"),
+        "{kept}"
+    );
+    assert!(!kept.contains("inexact"), "{kept}");
+    let seen = overlap(&cli, &[]);
+    assert!(seen.contains("A: 1 classes, B: 1 classes"), "{seen}");
+    assert!(!seen.contains("inexact") && !seen.contains("excluded"), "{seen}");
 }

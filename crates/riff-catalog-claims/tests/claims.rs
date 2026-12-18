@@ -328,7 +328,7 @@ fn attestation_gates_by_property() {
         "verified-total",
         Scope::unconditional(),
         Verdict::Holds,
-        Basis::Proof,
+        Basis::Test,
     ));
 
     let accept = Acceptance::default();
@@ -338,22 +338,25 @@ fn attestation_gates_by_property() {
         &wanted("verified-total"),
         &verified.subject_id(),
         &accept,
-        &none
+        &none,
+        &BTreeSet::new(),
     ));
     assert!(!set.permits(
         &wanted("verified-total"),
         &unverified.subject_id(),
         &accept,
-        &none
+        &none,
+        &BTreeSet::new(),
     ));
     assert!(!set.permits(
         &wanted("memory-safe"),
         &verified.subject_id(),
         &accept,
-        &none
+        &none,
+        &BTreeSet::new(),
     ));
     assert_eq!(
-        set.gate(&wanted("verified-total"), &accept, &none)
+        set.gate(&wanted("verified-total"), &accept, &none, &BTreeSet::new())
             .permitted,
         [verified.subject_id()].into()
     );
@@ -611,4 +614,258 @@ fn refuted_check_counts_only_claims_that_would_have_merged() {
     let mut expected = vec![ids[0], ids[1], ids[3]];
     expected.sort();
     assert_eq!(closure.refuted_claims(), expected);
+}
+
+/// What the support rule says about one subject's records for the property
+/// `p`, given the ids of the address subjects known to be exact.
+fn support_of(records: &[Attestation], exact: &BTreeSet<Digest>, accept: &Acceptance) -> Support {
+    let mut set = AttestationSet::new();
+    for record in records {
+        set.insert(record.clone());
+    }
+    set.support_for(
+        &PredicateMatch::named("p"),
+        &records[0].subject.subject_id(),
+        accept,
+        &RefutedTargets::none(),
+        exact,
+    )
+}
+
+fn holds(subject: &Subject, basis: Basis) -> Attestation {
+    attest(subject, "p", Scope::unconditional(), Verdict::Holds, basis)
+}
+
+/// A proof is about every graph with the address, so it counts only where the
+/// address is exact. Catches a gate that counts a proof about an address whose
+/// equal addresses may be different graphs.
+#[test]
+fn exactness_proof_counts_only_for_an_exact_address() {
+    let facet = facet();
+    let subject = Subject::Address(address(&facet, 1));
+    let listed: BTreeSet<Digest> = [subject.subject_id()].into();
+    let default = Acceptance::default();
+    for basis in [Basis::Proof, Basis::ProofWithEvaluation] {
+        let record = [holds(&subject, basis)];
+        assert_eq!(
+            support_of(&record, &BTreeSet::new(), &default),
+            Support::Unsupported,
+            "{basis}"
+        );
+        assert_eq!(
+            support_of(&record, &listed, &default),
+            Support::Supported,
+            "{basis}"
+        );
+    }
+}
+
+/// A test or a run names the inputs it covers and takes no step from one graph
+/// to all graphs with the address.
+#[test]
+fn exactness_test_and_run_need_no_exact_address() {
+    let facet = facet();
+    let subject = Subject::Address(address(&facet, 1));
+    for basis in [Basis::Test, Basis::Run] {
+        assert_eq!(
+            support_of(
+                &[holds(&subject, basis)],
+                &BTreeSet::new(),
+                &Acceptance::default()
+            ),
+            Support::Supported,
+            "{basis}"
+        );
+    }
+}
+
+#[test]
+fn exactness_content_subject_is_exact_without_being_listed() {
+    let subject = Subject::content(ContentAlgorithm::Sha256, "evm-runtime/1", digest(9)).unwrap();
+    for basis in [Basis::Proof, Basis::ProofWithEvaluation] {
+        assert_eq!(
+            support_of(
+                &[holds(&subject, basis)],
+                &BTreeSet::new(),
+                &Acceptance::default()
+            ),
+            Support::Supported,
+            "{basis}"
+        );
+    }
+}
+
+#[test]
+fn exactness_empty_exact_bases_counts_every_proof() {
+    let facet = facet();
+    let subject = Subject::Address(address(&facet, 1));
+    let anything = Acceptance {
+        exact_bases: BTreeSet::new(),
+        ..Acceptance::default()
+    };
+    for basis in [Basis::Proof, Basis::ProofWithEvaluation] {
+        assert_eq!(
+            support_of(&[holds(&subject, basis)], &BTreeSet::new(), &anything),
+            Support::Supported,
+            "{basis}"
+        );
+    }
+}
+
+/// Exactness limits what counts as support, never what refutes.
+#[test]
+fn exactness_does_not_weaken_a_refutation() {
+    let facet = facet();
+    let subject = Subject::Address(address(&facet, 1));
+    let refuting = attest(
+        &subject,
+        "p",
+        Scope::unconditional(),
+        Verdict::Refuted,
+        Basis::Proof,
+    );
+    let id = refuting.attestation_id();
+    let listed: BTreeSet<Digest> = [subject.subject_id()].into();
+    for exact in [BTreeSet::new(), listed] {
+        assert_eq!(
+            support_of(
+                &[refuting.clone(), holds(&subject, Basis::Test)],
+                &exact,
+                &Acceptance::default()
+            ),
+            Support::Refuted(id)
+        );
+    }
+}
+
+/// A test record carries the subject by itself, so the inexact proof beside it
+/// is not what stands in the way.
+#[test]
+fn exactness_a_test_record_carries_an_inexact_address() {
+    let facet = facet();
+    let subject = Subject::Address(address(&facet, 1));
+    let mut set = AttestationSet::new();
+    set.insert(holds(&subject, Basis::Proof));
+    set.insert(holds(&subject, Basis::Test));
+    let wanted = PredicateMatch::named("p");
+    let none = RefutedTargets::none();
+    let gate = set.gate(&wanted, &Acceptance::default(), &none, &BTreeSet::new());
+    assert_eq!(gate.permitted, [subject.subject_id()].into());
+    assert!(gate.blocked.is_empty() && gate.inexact.is_empty());
+}
+
+/// `Gate::inexact` holds the subjects that only the exactness rule keeps out:
+/// not the permitted, not the blocked, not the unattested.
+#[test]
+fn exactness_gate_lists_the_subjects_only_inexactness_excludes() {
+    let facet = facet();
+    let proof_only = Subject::Address(address(&facet, 1));
+    let proof_only_too = Subject::Address(address(&facet, 2));
+    let with_test = Subject::Address(address(&facet, 3));
+    let refuted = Subject::Address(address(&facet, 4));
+    let exact_proof = Subject::Address(address(&facet, 5));
+    let content = Subject::content(ContentAlgorithm::Sha256, "evm-runtime/1", digest(9)).unwrap();
+    let unattested = Subject::Address(address(&facet, 6));
+
+    let mut set = AttestationSet::new();
+    set.insert(holds(&proof_only, Basis::Proof));
+    set.insert(holds(&proof_only_too, Basis::ProofWithEvaluation));
+    set.insert(holds(&with_test, Basis::Proof));
+    set.insert(holds(&with_test, Basis::Run));
+    set.insert(holds(&refuted, Basis::Proof));
+    set.insert(attest(
+        &refuted,
+        "p",
+        Scope::unconditional(),
+        Verdict::Refuted,
+        Basis::Test,
+    ));
+    set.insert(holds(&exact_proof, Basis::Proof));
+    set.insert(holds(&content, Basis::Proof));
+
+    let exact: BTreeSet<Digest> = [exact_proof.subject_id(), unattested.subject_id()].into();
+    let wanted = PredicateMatch::named("p");
+    let none = RefutedTargets::none();
+    let gate = set.gate(&wanted, &Acceptance::default(), &none, &exact);
+    assert_eq!(
+        gate.inexact,
+        [proof_only.subject_id(), proof_only_too.subject_id()].into()
+    );
+    assert_eq!(
+        gate.permitted,
+        [
+            with_test.subject_id(),
+            exact_proof.subject_id(),
+            content.subject_id()
+        ]
+        .into()
+    );
+    assert_eq!(gate.blocked, [refuted.subject_id()].into());
+
+    // With the rule off, the same subjects are permitted and none is inexact.
+    let anything = Acceptance {
+        exact_bases: BTreeSet::new(),
+        ..Acceptance::default()
+    };
+    let gate = set.gate(&wanted, &anything, &none, &exact);
+    assert!(gate.inexact.is_empty());
+    assert!(gate.permitted.contains(&proof_only.subject_id()));
+}
+
+/// The result over a union of record sets is the maximum of the results, with
+/// `Unsupported < Supported < Refuted`, for every pair of subsets of a table
+/// that mixes bases, verdicts and both values of the bit.
+#[test]
+fn exactness_support_obeys_the_join_law() {
+    let predicate = Predicate::new("p", digest(0x70)).unwrap();
+    let scope = Scope::unconditional();
+    let table: Vec<(Basis, Verdict, bool)> = vec![
+        (Basis::Proof, Verdict::Holds, false),
+        (Basis::Proof, Verdict::Holds, true),
+        (Basis::ProofWithEvaluation, Verdict::Holds, false),
+        (Basis::Test, Verdict::Holds, false),
+        (Basis::Run, Verdict::Holds, true),
+        (Basis::Proof, Verdict::Refuted, false),
+        (Basis::Test, Verdict::Refuted, true),
+    ];
+    let rank = |support: Support| match support {
+        Support::Unsupported => 0,
+        Support::Supported => 1,
+        Support::Refuted(_) => 2,
+    };
+    let wanted = PredicateMatch::named("p");
+    let none = RefutedTargets::none();
+    let anything = Acceptance {
+        exact_bases: BTreeSet::new(),
+        ..Acceptance::default()
+    };
+    for accept in [Acceptance::default(), anything] {
+        let result = |mask: u32| {
+            let records = table
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| mask & (1 << index) != 0)
+                .map(|(index, (basis, verdict, subject_exact))| Evidence {
+                    kind: CheckTarget::Attestation,
+                    id: digest(index as u8 + 1),
+                    predicate: &predicate,
+                    scope: &scope,
+                    verdict: *verdict,
+                    basis: *basis,
+                    subject_exact: *subject_exact,
+                });
+            support(records, &wanted, &accept, &none)
+        };
+        for a in 0..1u32 << table.len() {
+            for b in 0..1u32 << table.len() {
+                let (left, right, joined) = (result(a), result(b), result(a | b));
+                assert_eq!(rank(joined), rank(left).max(rank(right)), "{a:b} {b:b}");
+                if let (Support::Refuted(x), Support::Refuted(y), Support::Refuted(z)) =
+                    (left, right, joined)
+                {
+                    assert_eq!(z, x.min(y), "{a:b} {b:b}");
+                }
+            }
+        }
+    }
 }

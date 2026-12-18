@@ -59,8 +59,9 @@ impl Attestation {
         self
     }
 
-    /// What the support rule reads of this attestation.
-    pub fn evidence(&self) -> Evidence<'_> {
+    /// What the support rule reads of this attestation. `subject_exact` is
+    /// [`Subject::is_exact_given`] for this attestation's subject.
+    pub fn evidence(&self, subject_exact: bool) -> Evidence<'_> {
         Evidence {
             kind: CheckTarget::Attestation,
             id: self.attestation_id(),
@@ -68,6 +69,7 @@ impl Attestation {
             scope: &self.scope,
             verdict: self.verdict,
             basis: self.basis,
+            subject_exact,
         }
     }
 
@@ -118,19 +120,22 @@ impl AttestationSet {
     }
 
     /// What the attestations of one subject (`subject` is a subject id) say
-    /// about a property, by the rule in [`support()`].
+    /// about a property, by the rule in [`support()`]. `exact` holds the
+    /// subject ids of the address subjects the caller knows to be exact (see
+    /// [`Subject::is_exact_given`]).
     pub fn support_for(
         &self,
         wanted: &PredicateMatch,
         subject: &Digest,
         accept: &Acceptance,
         refuted: &RefutedTargets,
+        exact: &BTreeSet<Digest>,
     ) -> Support {
         support(
             self.attestations
                 .values()
                 .filter(|attestation| attestation.subject.subject_id() == *subject)
-                .map(Attestation::evidence),
+                .map(|attestation| attestation.evidence(attestation.subject.is_exact_given(exact))),
             wanted,
             accept,
             refuted,
@@ -145,36 +150,47 @@ impl AttestationSet {
         subject: &Digest,
         accept: &Acceptance,
         refuted: &RefutedTargets,
+        exact: &BTreeSet<Digest>,
     ) -> bool {
-        self.support_for(wanted, subject, accept, refuted) == Support::Supported
+        self.support_for(wanted, subject, accept, refuted, exact) == Support::Supported
     }
 
     /// The gate over every attested subject: those that carry the property
     /// and those blocked by a refuting record. A subject with neither is in
-    /// neither set.
+    /// neither set, and is in [`Gate::inexact`] when only the exactness rule
+    /// keeps it out.
     pub fn gate(
         &self,
         wanted: &PredicateMatch,
         accept: &Acceptance,
         refuted: &RefutedTargets,
+        exact: &BTreeSet<Digest>,
     ) -> Gate {
+        let relaxed = Acceptance {
+            exact_bases: BTreeSet::new(),
+            ..accept.clone()
+        };
         let mut by_subject: BTreeMap<Digest, Vec<Evidence<'_>>> = BTreeMap::new();
         for attestation in self.attestations.values() {
             by_subject
                 .entry(attestation.subject.subject_id())
                 .or_default()
-                .push(attestation.evidence());
+                .push(attestation.evidence(attestation.subject.is_exact_given(exact)));
         }
         let mut gate = Gate::default();
         for (subject, records) in by_subject {
-            match support(records, wanted, accept, refuted) {
+            match support(records.iter().copied(), wanted, accept, refuted) {
                 Support::Supported => {
                     gate.permitted.insert(subject);
                 }
                 Support::Refuted(_) => {
                     gate.blocked.insert(subject);
                 }
-                Support::Unsupported => {}
+                Support::Unsupported => {
+                    if support(records, wanted, &relaxed, refuted) == Support::Supported {
+                        gate.inexact.insert(subject);
+                    }
+                }
             }
         }
         gate
@@ -188,4 +204,8 @@ pub struct Gate {
     pub permitted: BTreeSet<Digest>,
     /// Subjects with a refuting record for the property, which carry nothing.
     pub blocked: BTreeSet<Digest>,
+    /// Subjects that are neither permitted nor blocked, and would be permitted
+    /// if no basis needed an exact subject: a proof about an address that is
+    /// not exact is the only thing between them and the property.
+    pub inexact: BTreeSet<Digest>,
 }

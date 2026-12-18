@@ -291,25 +291,42 @@ pub struct Acceptance {
     pub domains: BTreeSet<DomainKind>,
     /// The bases the reader counts.
     pub bases: BTreeSet<Basis>,
+    /// The bases that count only for an exact subject. An attestation about an
+    /// address speaks for every graph with that address, and a prover looked at
+    /// one graph, so a proof is relied on only where equal addresses mean the
+    /// same graph. A test or a run names the inputs it covers and makes no such
+    /// step.
+    pub exact_bases: BTreeSet<Basis>,
 }
 
 impl Default for Acceptance {
-    /// No assumption roots, records about every input only, every basis.
+    /// No assumption roots, records about every input only, every basis, and
+    /// proofs only about exact subjects.
     fn default() -> Self {
         Self {
             assumed_roots: BTreeSet::new(),
             domains: [DomainKind::All].into(),
             bases: Basis::ALL.into_iter().collect(),
+            exact_bases: [Basis::Proof, Basis::ProofWithEvaluation].into(),
         }
     }
 }
 
 impl Acceptance {
     /// Whether a record with this scope, verdict and basis counts as support.
-    /// A refuted record never does (invariant L6).
-    pub fn accepts(&self, scope: &Scope, verdict: Verdict, basis: Basis) -> bool {
+    /// A refuted record never does (invariant L6). `subject_exact` says whether
+    /// the record's subject is exact: a basis in `exact_bases` counts only
+    /// when it is.
+    pub fn accepts(
+        &self,
+        scope: &Scope,
+        verdict: Verdict,
+        basis: Basis,
+        subject_exact: bool,
+    ) -> bool {
         verdict == Verdict::Holds
             && self.bases.contains(&basis)
+            && (subject_exact || !self.exact_bases.contains(&basis))
             && scope
                 .assumptions
                 .as_ref()

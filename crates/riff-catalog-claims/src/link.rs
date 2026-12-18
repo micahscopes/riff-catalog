@@ -64,8 +64,9 @@ impl Link {
 
     /// What the support rule reads of this link, for a reader that reports on
     /// links (a status). The rule reads the link's relation as its predicate.
-    /// No query gate calls this: links never filter (invariant L2).
-    pub fn evidence(&self) -> Evidence<'_> {
+    /// No query gate calls this: links never filter (invariant L2). The caller
+    /// says whether it counts a subject of this link as exact.
+    pub fn evidence(&self, subject_exact: bool) -> Evidence<'_> {
         Evidence {
             kind: CheckTarget::Link,
             id: self.link_id(),
@@ -73,6 +74,7 @@ impl Link {
             scope: &self.scope,
             verdict: self.verdict,
             basis: self.basis,
+            subject_exact,
         }
     }
 

@@ -32,17 +32,27 @@ bases (default: all). `--domains all,listed,generated` chooses the kinds of inpu
 (default: `all`, so a record about a listed set or a generated sample does not count unless asked for). The kinds
 named are exactly the ones counted: `--domains listed` alone leaves out records about every input.
 
+A record with a `proof` or `proof_with_evaluation` basis counts only for an exact subject. An attestation about an
+address speaks for every graph with that address, and a prover looked at one graph; the step is valid only when equal
+addresses mean the same graph at the query's facet (see [what an equal address tells you](equal-addresses.md)). A
+content subject is always exact, and an address is exact when its stored digest row says so; a row stored without
+exactness bits claims nothing. A `test` or `run` record names the inputs it covers and counts for any subject.
+`--allow-inexact-proof` counts proof-basis records about addresses that are not exact as well. The summary says how
+many rows were left out only for this reason, for example `; 1 of them have only proof-basis records about an inexact
+address`.
+
 `--assume ROOT` names a set of assumptions the reader accepts. It applies to `--claims`, where a claim conditional on
 that root then merges, and to `--require`, where an attestation conditional on it then counts; it does not switch
-either on, and a query with `--assume` and neither is refused. `--basis`, `--domains` and `--definition` need
-`--require`.
+either on, and a query with `--assume` and neither is refused. `--basis`, `--domains`, `--definition` and
+`--allow-inexact-proof` need `--require`.
 
 A refutation outweighs support:
 
 - A subject with a refuted attestation of the same property is excluded, however many records hold, and whatever the
   scope and basis of the refuting record. The output counts the rows excluded for this reason. This is deliberately
   conservative: a refutation at one listed set of inputs does not contradict a record that holds at another listed
-  set, but the query leaves the row out and says why.
+  set, but the query leaves the row out and says why. Exactness does not affect this: a refuting record blocks its
+  subject whether or not the address is exact, and `--allow-inexact-proof` does not change it.
 - A `refuted` check that points at an attestation removes that attestation from the evidence, whether it held or
   refuted. The row is counted if another attestation still holds. A confirming check changes nothing, and a later
   confirming check does not undo a refuting one; a corrected statement is a new record.

@@ -188,6 +188,9 @@ pub struct QueryFlags {
     /// separated (proof, proof_with_evaluation, test, run). Default: every basis.
     #[arg(long, value_delimiter = ',', value_parser = parse_basis, requires = "require")]
     pub basis: Vec<Basis>,
+    /// With --require: also count proof-basis attestations about addresses that are not exact.
+    #[arg(long, requires = "require")]
+    pub allow_inexact_proof: bool,
 }
 
 fn parse_basis(text: &str) -> Result<Basis, String> {
@@ -213,6 +216,7 @@ impl QueryFlags {
             definition: self.definition,
             domains: self.domains,
             bases: self.basis,
+            allow_inexact_proof: self.allow_inexact_proof,
         }
     }
 }

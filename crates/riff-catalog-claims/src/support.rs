@@ -10,7 +10,9 @@
 //!    counterexample stands even when the reader does not count its kind of
 //!    evidence as support;
 //! 3. otherwise the property is supported when some record holds and the
-//!    reader's [`Acceptance`] counts it.
+//!    reader's [`Acceptance`] counts it. A proof counts only when the record's
+//!    subject is exact ([`Evidence::subject_exact`]); exactness never affects
+//!    refutation.
 //!
 //! Rule 2 is conservative. A refutation at one listed set of inputs does not
 //! contradict a holding record at another listed set, but the reader is then
@@ -103,6 +105,9 @@ pub struct Evidence<'a> {
     pub scope: &'a Scope,
     pub verdict: Verdict,
     pub basis: Basis,
+    /// Whether the record's subject is exact (see [`crate::Subject::is_exact_given`]),
+    /// which decides whether the reader counts a basis that needs one.
+    pub subject_exact: bool,
 }
 
 /// What the records about one subject say about a property.
@@ -135,7 +140,12 @@ pub fn support<'a>(
                 refuting = Some(refuting.map_or(record.id, |first| first.min(record.id)));
             }
             Verdict::Holds => {
-                holds |= accept.accepts(record.scope, record.verdict, record.basis);
+                holds |= accept.accepts(
+                    record.scope,
+                    record.verdict,
+                    record.basis,
+                    record.subject_exact,
+                );
             }
         }
     }

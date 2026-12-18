@@ -37,6 +37,8 @@
   decided in one place from the bits above, with the joint pass taken from the same graph where the facet needs it.
   `facet_address_with_exactness` does the same from `GraphHashes` already computed, so that several facets of one
   graph hash it once. `graph_address` gives the digest of the same address and drops the bit. An `exact` address
-  is injective: equal addresses mean the same graph, up to hash collisions. An address that is not `exact` is
+  is injective: equal addresses mean the same graph, up to hash collisions. The attestation gate relies on this: a
+  `proof` record about an address counts for `--require` only when the address is exact (see
+  [claims](claims.md)). An address that is not `exact` is
   still invariant: graphs that are the same have equal addresses.
 - Hash collisions are assumed not to happen (BLAKE3).
