@@ -939,3 +939,594 @@ fn serde_round_trip() {
     bad_algorithm["content"]["algorithm"] = "md5".into();
     assert!(serde_json::from_value::<Subject>(bad_algorithm).is_err());
 }
+
+// ---------------------------------------------------------------------------
+// Paths and diamonds: chains of links that fit a declared pattern.
+// ---------------------------------------------------------------------------
+
+/// A holding, unconditional proof link of the named relation, with the same
+/// definition digest every time.
+fn related(name: &str, left: &Subject, right: &Subject) -> Link {
+    Link::new(
+        relation(name),
+        left.clone(),
+        right.clone(),
+        Scope::unconditional(),
+        Verdict::Holds,
+        Basis::Proof,
+        witness(),
+    )
+}
+
+fn link_set(links: &[&Link]) -> LinkSet {
+    let mut set = LinkSet::new();
+    for link in links {
+        set.insert((*link).clone());
+    }
+    set
+}
+
+fn forward(name: &str) -> Step {
+    Step::forward(PredicateMatch::named(name))
+}
+
+fn backward(name: &str) -> Step {
+    Step::backward(PredicateMatch::named(name))
+}
+
+/// The paths from `start` under the default acceptance, no refuting check, and
+/// no subject listed as exact.
+fn walk_default(set: &LinkSet, start: &Subject, pattern: &[Step], limit: usize) -> Vec<Path> {
+    paths(
+        set,
+        &start.subject_id(),
+        pattern,
+        &Acceptance::default(),
+        &RefutedTargets::none(),
+        &BTreeSet::new(),
+        limit,
+    )
+    .unwrap()
+}
+
+/// One source, two intermediate artifacts and one bytecode: the source
+/// `compiles-to` each intermediate, and each intermediate `lowers-to` the
+/// bytecode. The links are returned in the order source-to-a, source-to-b,
+/// a-to-bytecode, b-to-bytecode.
+struct Diamond {
+    source: Subject,
+    mid_a: Subject,
+    mid_b: Subject,
+    bytecode: Subject,
+    links: [Link; 4],
+}
+
+impl Diamond {
+    fn new() -> Self {
+        let source = content("source/1", 1);
+        let mid_a = content("mid-a/1", 2);
+        let mid_b = content("mid-b/1", 3);
+        let bytecode = content("evm-runtime/1", 4);
+        let links = [
+            related("compiles-to", &source, &mid_a),
+            related("compiles-to", &source, &mid_b),
+            related("lowers-to", &mid_a, &bytecode),
+            related("lowers-to", &mid_b, &bytecode),
+        ];
+        Self {
+            source,
+            mid_a,
+            mid_b,
+            bytecode,
+            links,
+        }
+    }
+
+    fn set(&self) -> LinkSet {
+        link_set(&self.links.iter().collect::<Vec<_>>())
+    }
+
+    fn pattern() -> [Step; 2] {
+        [forward("compiles-to"), forward("lowers-to")]
+    }
+}
+
+#[test]
+fn path_diamond_closes_by_equal_ends() {
+    let d = Diamond::new();
+    let found = walk_default(&d.set(), &d.source, &Diamond::pattern(), 10);
+    assert_eq!(found.len(), 2, "one path through each intermediate");
+    for path in &found {
+        assert_eq!(path.end, d.bytecode.subject_id());
+        assert_eq!(path.start(), d.source.subject_id());
+        assert_eq!(path.legs.len(), 2);
+        assert_eq!(path.support, Support::Supported);
+        assert!(path.assumptions.is_empty());
+    }
+    let through: BTreeSet<Digest> = found.iter().map(|path| path.legs[0].to).collect();
+    assert_eq!(through, [d.mid_a.subject_id(), d.mid_b.subject_id()].into());
+    assert_eq!(diamond(&found[0], &found[1], None), Support::Supported);
+}
+
+#[test]
+fn path_results_are_ordered_by_end_then_leg_link_ids() {
+    let d = Diamond::new();
+    let found = walk_default(&d.set(), &d.source, &Diamond::pattern(), 10);
+    assert!(found[0].legs[0].links < found[1].legs[0].links);
+
+    // Two different ends: ordered by end subject id, whatever the link ids are.
+    let other = content("evm-runtime/1", 5);
+    let more = related("lowers-to", &d.mid_a, &other);
+    let mut set = d.set();
+    set.insert(more);
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    assert_eq!(found.len(), 3);
+    assert!(found.windows(2).all(|pair| pair[0].end <= pair[1].end));
+    let ends: BTreeSet<Digest> = found.iter().map(|path| path.end).collect();
+    assert_eq!(ends.len(), 2);
+    // Within one end the leg link ids decide.
+    let same_end: Vec<&Path> = found
+        .iter()
+        .filter(|path| path.end == d.bytecode.subject_id())
+        .collect();
+    assert!(same_end[0].legs[0].links < same_end[1].legs[0].links);
+}
+
+#[test]
+fn diamond_closes_by_a_third_link() {
+    let d = Diamond::new();
+    let bytecode_b = content("evm-runtime/1", 6);
+    let lower_b = related("lowers-to", &d.mid_b, &bytecode_b);
+    let same_behavior = related("same-behavior", &d.bytecode, &bytecode_b);
+    let mut set = link_set(&[&d.links[0], &d.links[1], &d.links[2], &lower_b]);
+    set.insert(same_behavior.clone());
+
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    assert_eq!(found.len(), 2);
+    assert_ne!(found[0].end, found[1].end, "the sides end at two bytecodes");
+    let (a, b) = (&found[0], &found[1]);
+    let close = |set: &LinkSet, from: &Digest, to: &Digest, step: &Step| {
+        closing_leg(
+            set,
+            from,
+            to,
+            step,
+            &Acceptance::default(),
+            &RefutedTargets::none(),
+            &BTreeSet::new(),
+        )
+    };
+
+    // With no closing leg the two sides are not a diamond: nothing is inferred.
+    assert_eq!(diamond(a, b, None), Support::Unsupported);
+
+    // The step chooses the direction the stored link is read in.
+    let bytecode = d.bytecode.subject_id();
+    let other = bytecode_b.subject_id();
+    let step = forward("same-behavior");
+    assert!(
+        close(&set, &other, &bytecode, &step).is_none(),
+        "the link goes the other way"
+    );
+    let leg = close(&set, &bytecode, &other, &step).expect("link from bytecode to the other");
+    assert_eq!(leg.links, vec![same_behavior.link_id()]);
+    assert_eq!((leg.from, leg.to), (bytecode, other));
+    let back = close(&set, &other, &bytecode, &backward("same-behavior")).expect("read backwards");
+    assert_eq!((back.from, back.to), (other, bytecode));
+    assert_eq!(back.links, leg.links);
+
+    assert_eq!(diamond(a, b, Some(&leg)), Support::Supported);
+    assert_eq!(diamond(b, a, Some(&leg)), Support::Supported);
+    assert_eq!(diamond(a, b, Some(&back)), Support::Supported);
+
+    // A leg that does not join the two ends closes nothing.
+    let stray = close(&set, &d.mid_b.subject_id(), &other, &forward("lowers-to")).unwrap();
+    assert_eq!(diamond(a, b, Some(&stray)), Support::Unsupported);
+
+    // The closing leg's own support counts: a refuted link refutes the diamond.
+    let mut refuting = related("same-behavior", &d.bytecode, &bytecode_b);
+    refuting.verdict = Verdict::Refuted;
+    refuting.basis = Basis::Test;
+    set.insert(refuting.clone());
+    let leg = close(&set, &bytecode, &other, &step).unwrap();
+    assert_eq!(leg.links.len(), 2, "both links are in the leg");
+    assert_eq!(leg.support, Support::Refuted(refuting.link_id()));
+    assert_eq!(
+        diamond(a, b, Some(&leg)),
+        Support::Refuted(refuting.link_id())
+    );
+}
+
+#[test]
+fn diamond_ignores_a_closing_leg_when_the_ends_are_equal_and_needs_one_start() {
+    let d = Diamond::new();
+    let set = d.set();
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    // Equal ends close by themselves: a refuted leg offered as a closing leg is
+    // not read, since there is nothing to join.
+    let mut refuting = related("same-behavior", &d.bytecode, &d.bytecode);
+    refuting.verdict = Verdict::Refuted;
+    let with_loop = link_set(&[
+        &d.links[0],
+        &d.links[1],
+        &d.links[2],
+        &d.links[3],
+        &refuting,
+    ]);
+    let looped = closing_leg(
+        &with_loop,
+        &d.bytecode.subject_id(),
+        &d.bytecode.subject_id(),
+        &forward("same-behavior"),
+        &Acceptance::default(),
+        &RefutedTargets::none(),
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert_eq!(looped.support, Support::Refuted(refuting.link_id()));
+    assert_eq!(
+        diamond(&found[0], &found[1], Some(&looped)),
+        Support::Supported
+    );
+    let unrelated = walk_default(&set, &d.mid_a, &[forward("lowers-to")], 10);
+    assert_eq!(unrelated.len(), 1);
+    assert_eq!(unrelated[0].end, found[0].end);
+    // Equal ends, but the paths do not start at one subject.
+    assert_eq!(
+        diamond(&found[0], &unrelated[0], None),
+        Support::Unsupported
+    );
+}
+
+#[test]
+fn diamond_with_one_refuted_leg_is_refuted() {
+    let d = Diamond::new();
+    let mut bad = related("lowers-to", &d.mid_b, &d.bytecode);
+    bad.verdict = Verdict::Refuted;
+    bad.basis = Basis::Test;
+    let mut set = d.set();
+    set.insert(bad.clone());
+
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    assert_eq!(found.len(), 2);
+    let through_b = found
+        .iter()
+        .find(|path| path.legs[0].to == d.mid_b.subject_id())
+        .unwrap();
+    let through_a = found
+        .iter()
+        .find(|path| path.legs[0].to == d.mid_a.subject_id())
+        .unwrap();
+    // The leg holds one link that holds and one that refutes: the refutation
+    // stands, as it does for the links about any one subject.
+    assert_eq!(through_b.legs[1].links.len(), 2);
+    assert_eq!(through_b.legs[1].support, Support::Refuted(bad.link_id()));
+    assert_eq!(through_b.legs[0].support, Support::Supported);
+    assert_eq!(through_b.support, Support::Refuted(bad.link_id()));
+    assert_eq!(through_a.support, Support::Supported);
+    assert_eq!(
+        diamond(through_a, through_b, None),
+        Support::Refuted(bad.link_id())
+    );
+
+    // Two refuted legs: the smaller id is kept, whichever side it is on.
+    let mut also_bad = related("lowers-to", &d.mid_a, &d.bytecode);
+    also_bad.verdict = Verdict::Refuted;
+    also_bad.basis = Basis::Test;
+    set.insert(also_bad.clone());
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    let smaller = bad.link_id().min(also_bad.link_id());
+    assert_eq!(
+        diamond(&found[0], &found[1], None),
+        Support::Refuted(smaller)
+    );
+    assert_eq!(
+        diamond(&found[1], &found[0], None),
+        Support::Refuted(smaller)
+    );
+}
+
+#[test]
+fn diamond_leg_held_only_by_a_conditional_link_needs_its_root_assumed() {
+    let d = Diamond::new();
+    let root = digest(0x44);
+    let mut conditional = related("lowers-to", &d.mid_b, &d.bytecode);
+    conditional.scope.assumptions = Some(root);
+    let set = link_set(&[&d.links[0], &d.links[1], &d.links[2], &conditional]);
+
+    // Not assumed: the leg is unsupported, so is the path and the diamond, and
+    // the root is not one the path leans on.
+    let found = walk_default(&set, &d.source, &Diamond::pattern(), 10);
+    let (held, conditioned) = if found[0].support == Support::Supported {
+        (&found[0], &found[1])
+    } else {
+        (&found[1], &found[0])
+    };
+    assert_eq!(held.support, Support::Supported);
+    assert_eq!(conditioned.support, Support::Unsupported);
+    assert_eq!(conditioned.legs[1].support, Support::Unsupported);
+    assert!(conditioned.assumptions.is_empty());
+    assert_eq!(diamond(held, conditioned, None), Support::Unsupported);
+
+    // Assumed: the leg holds and the root appears in the path's assumptions,
+    // and only in the path that uses it.
+    let accept = Acceptance {
+        assumed_roots: [root].into(),
+        ..Acceptance::default()
+    };
+    let found = paths(
+        &set,
+        &d.source.subject_id(),
+        &Diamond::pattern(),
+        &accept,
+        &RefutedTargets::none(),
+        &BTreeSet::new(),
+        10,
+    )
+    .unwrap();
+    let uses_root: Vec<&Path> = found
+        .iter()
+        .filter(|path| path.assumptions.contains(&root))
+        .collect();
+    assert_eq!(uses_root.len(), 1);
+    assert_eq!(uses_root[0].legs[0].to, d.mid_b.subject_id());
+    assert!(found.iter().all(|path| path.support == Support::Supported));
+    assert_eq!(diamond(&found[0], &found[1], None), Support::Supported);
+}
+
+#[test]
+fn diamond_leg_refuted_by_a_check() {
+    let d = Diamond::new();
+    let set = d.set();
+    let refute = |target: &Link| {
+        RefutedTargets::from_checks([&Check::new(
+            CheckTarget::Link,
+            target.link_id(),
+            "riffcat-runner/rerun",
+            Verdict::Refuted,
+            witness(),
+        )
+        .unwrap()])
+    };
+    let read = |set: &LinkSet, refuted: &RefutedTargets| {
+        paths(
+            set,
+            &d.source.subject_id(),
+            &Diamond::pattern(),
+            &Acceptance::default(),
+            refuted,
+            &BTreeSet::new(),
+            10,
+        )
+        .unwrap()
+    };
+
+    // The only link of a leg is checked and fails: it is not evidence, so the
+    // leg is unsupported, still lists the link, and the diamond is unsupported.
+    let found = read(&set, &refute(&d.links[3]));
+    let through_b = found
+        .iter()
+        .find(|path| path.legs[0].to == d.mid_b.subject_id())
+        .unwrap();
+    assert_eq!(through_b.legs[1].support, Support::Unsupported);
+    assert_eq!(through_b.legs[1].links, vec![d.links[3].link_id()]);
+    assert_eq!(diamond(&found[0], &found[1], None), Support::Unsupported);
+
+    // A check that points at a refuting link removes the refutation: the
+    // holding link of the same leg then carries it.
+    let mut bad = related("lowers-to", &d.mid_b, &d.bytecode);
+    bad.verdict = Verdict::Refuted;
+    bad.basis = Basis::Test;
+    let mut with_bad = set.clone();
+    with_bad.insert(bad.clone());
+    let found = read(&with_bad, &RefutedTargets::none());
+    assert_eq!(
+        diamond(&found[0], &found[1], None),
+        Support::Refuted(bad.link_id())
+    );
+    let found = read(&with_bad, &refute(&bad));
+    assert_eq!(found.len(), 2);
+    assert_eq!(diamond(&found[0], &found[1], None), Support::Supported);
+}
+
+#[test]
+fn path_follows_a_backward_step() {
+    let d = Diamond::new();
+    let set = d.set();
+    let pattern = [backward("lowers-to"), backward("compiles-to")];
+    let found = walk_default(&set, &d.bytecode, &pattern, 10);
+    assert_eq!(found.len(), 2);
+    for path in &found {
+        assert_eq!(path.end, d.source.subject_id());
+        assert_eq!(path.start(), d.bytecode.subject_id());
+        assert_eq!(path.support, Support::Supported);
+    }
+    assert_eq!(diamond(&found[0], &found[1], None), Support::Supported);
+    let first = &found[0].legs[0];
+    assert_eq!(first.from, d.bytecode.subject_id());
+    assert!([d.mid_a.subject_id(), d.mid_b.subject_id()].contains(&first.to));
+
+    // Links are directed: the forward pattern from the bytecode finds nothing.
+    assert!(walk_default(&set, &d.bytecode, &Diamond::pattern(), 10).is_empty());
+    // A mixed pattern: down to a bytecode, back up to every intermediate.
+    let mixed = walk_default(
+        &set,
+        &d.mid_a,
+        &[forward("lowers-to"), backward("lowers-to")],
+        10,
+    );
+    let ends: BTreeSet<Digest> = mixed.iter().map(|path| path.end).collect();
+    assert_eq!(
+        ends,
+        [d.mid_a.subject_id(), d.mid_b.subject_id()].into(),
+        "a chain may come back to where it started"
+    );
+}
+
+#[test]
+fn path_over_the_limit_is_an_error_not_a_cut() {
+    let d = Diamond::new();
+    let set = d.set();
+    let run = |limit: usize| {
+        paths(
+            &set,
+            &d.source.subject_id(),
+            &Diamond::pattern(),
+            &Acceptance::default(),
+            &RefutedTargets::none(),
+            &BTreeSet::new(),
+            limit,
+        )
+    };
+    assert_eq!(run(2).unwrap().len(), 2, "exactly the limit is allowed");
+    assert_eq!(run(1), Err(ClaimsError::PathLimit { limit: 1 }));
+    assert_eq!(run(0), Err(ClaimsError::PathLimit { limit: 0 }));
+    assert!(
+        run(1)
+            .unwrap_err()
+            .to_string()
+            .contains("more than 1 paths")
+    );
+}
+
+#[test]
+fn path_with_the_empty_pattern_ends_at_the_start() {
+    let d = Diamond::new();
+    let found = walk_default(&d.set(), &d.source, &[], 1);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].end, d.source.subject_id());
+    assert_eq!(found[0].support, Support::Supported);
+    assert!(found[0].legs.is_empty());
+    assert!(found[0].assumptions.is_empty());
+    assert_eq!(found[0].start(), d.source.subject_id());
+    // A start that no link mentions is still a path of no steps.
+    let lone = content("lone/1", 9);
+    assert_eq!(walk_default(&LinkSet::new(), &lone, &[], 1).len(), 1);
+    assert!(walk_default(&LinkSet::new(), &lone, &[forward("compiles-to")], 1).is_empty());
+}
+
+#[test]
+fn path_reads_links_and_infers_none() {
+    let d = Diamond::new();
+    let set = d.set();
+    // Only the relation named, in the order asked: no closure over relations.
+    assert!(walk_default(&set, &d.source, &[forward("lowers-to")], 10).is_empty());
+    assert!(
+        walk_default(
+            &set,
+            &d.source,
+            &[forward("compiles-to"), forward("compiles-to")],
+            10
+        )
+        .is_empty()
+    );
+    // A definition pins the relation as it does for the support rule.
+    let pinned = |definition: u8| {
+        [Step::forward(
+            PredicateMatch::named("compiles-to").defined_as(digest(definition)),
+        )]
+    };
+    assert_eq!(walk_default(&set, &d.source, &pinned(0x60), 10).len(), 2);
+    assert!(walk_default(&set, &d.source, &pinned(0x61), 10).is_empty());
+    assert_eq!(set.len(), 4, "reading stores nothing");
+}
+
+#[test]
+fn path_leg_is_exact_only_when_both_ends_are() {
+    let facet = facet();
+    let from = Subject::Address(address(&facet, 1));
+    let to = Subject::Address(address(&facet, 2));
+    let proved = related("compiles-to", &from, &to);
+    let set = link_set(&[&proved]);
+    let run = |exact: BTreeSet<Digest>, accept: &Acceptance| {
+        paths(
+            &set,
+            &from.subject_id(),
+            &[forward("compiles-to")],
+            accept,
+            &RefutedTargets::none(),
+            &exact,
+            10,
+        )
+        .unwrap()[0]
+            .support
+    };
+    let default = Acceptance::default();
+    assert_eq!(run(BTreeSet::new(), &default), Support::Unsupported);
+    assert_eq!(
+        run([from.subject_id()].into(), &default),
+        Support::Unsupported,
+        "one exact end is not enough"
+    );
+    assert_eq!(
+        run([to.subject_id()].into(), &default),
+        Support::Unsupported
+    );
+    assert_eq!(
+        run([from.subject_id(), to.subject_id()].into(), &default),
+        Support::Supported
+    );
+    let lenient = Acceptance {
+        exact_bases: BTreeSet::new(),
+        ..Acceptance::default()
+    };
+    assert_eq!(run(BTreeSet::new(), &lenient), Support::Supported);
+    // A content end needs no listing.
+    let file = content("evm-runtime/1", 3);
+    let to_file = related("compiles-to", &from, &file);
+    let set = link_set(&[&to_file]);
+    let supported = paths(
+        &set,
+        &from.subject_id(),
+        &[forward("compiles-to")],
+        &default,
+        &RefutedTargets::none(),
+        &[from.subject_id()].into(),
+        10,
+    )
+    .unwrap();
+    assert_eq!(supported[0].support, Support::Supported);
+}
+
+#[test]
+fn path_and_laws_hold_on_all_pairs_and_triples() {
+    let table = [
+        Support::Supported,
+        Support::Unsupported,
+        Support::Refuted(digest(1)),
+        Support::Refuted(digest(2)),
+        Support::Refuted(digest(3)),
+    ];
+    for x in table {
+        assert_eq!(x.and(x), x, "idempotent: {x:?}");
+        assert_eq!(Support::Supported.and(x), x, "supported is the identity");
+        assert_eq!(x.and(Support::Supported), x, "supported is the identity");
+        for y in table {
+            assert_eq!(x.and(y), y.and(x), "commutative: {x:?} {y:?}");
+            for z in table {
+                assert_eq!(
+                    x.and(y).and(z),
+                    x.and(y.and(z)),
+                    "associative: {x:?} {y:?} {z:?}"
+                );
+            }
+        }
+    }
+    // The order refuted < unsupported < supported, and the smaller id of two
+    // refutations; refuted absorbs the rest.
+    let (small, large) = (Support::Refuted(digest(1)), Support::Refuted(digest(3)));
+    assert_eq!(small.and(large), small);
+    assert_eq!(large.and(small), small);
+    for x in [Support::Supported, Support::Unsupported] {
+        assert_eq!(large.and(x), large);
+        assert_eq!(x.and(large), large);
+    }
+    assert_eq!(
+        Support::Unsupported.and(Support::Supported),
+        Support::Unsupported
+    );
+    assert_eq!(
+        Support::Unsupported.and(Support::Unsupported),
+        Support::Unsupported
+    );
+}

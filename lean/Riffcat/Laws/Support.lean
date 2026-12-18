@@ -15,6 +15,12 @@ for a model of it:
     smaller id. It is associative, commutative and idempotent, with `unsupported`
     as identity. This is what makes the order of the records, and the way a list
     is cut into batches, irrelevant to the answer.
+  - `Support.and_assoc`, `and_comm`, `and_idem`, `and_supported_left`,
+    `and_supported_right` and the `and_refuted_*` theorems: the conjunction used to
+    combine the legs of a chain of links (Rust `Support::and`) is the minimum in the
+    order `refuted < unsupported < supported`, and of two refuted values the one with
+    the smaller id. It is associative, commutative and idempotent, with `supported`
+    as identity, and a refuted part absorbs the other up to the smaller id.
 
 Both rest on one fact about ids: `Digest.min` (Rust `Ord::min` on `Digest`) is
 associative, commutative and idempotent. That needs the byte order to be a strict
@@ -284,6 +290,70 @@ theorem Support.join_unsupported_left (x : Support) : Support.join .unsupported 
 
 theorem Support.join_unsupported_right (x : Support) : Support.join x .unsupported = x := by
   cases x <;> rfl
+
+/-! ### The conjunction
+
+`Support.and` combines the legs of a chain: the minimum in the order
+`refuted < unsupported < supported`, and of two refuted values the one with the
+smaller id. It is the second operation on `Support`, beside `join`. -/
+
+theorem Support.and_assoc (x y z : Support) :
+    Support.and (Support.and x y) z = Support.and x (Support.and y z) := by
+  cases x <;> cases y <;> cases z <;> simp [Support.and, Laws.Digest.min_assoc]
+
+theorem Support.and_comm (x y : Support) : Support.and x y = Support.and y x := by
+  cases x <;> cases y <;> first
+    | rfl
+    | exact congrArg Support.refuted (Laws.Digest.min_comm _ _)
+
+theorem Support.and_idem (x : Support) : Support.and x x = x := by
+  cases x <;> simp [Support.and, Laws.Digest.min_idem]
+
+/-- `supported` is the identity of `and`. -/
+theorem Support.and_supported_left (x : Support) : Support.and .supported x = x := by
+  cases x <;> rfl
+
+theorem Support.and_supported_right (x : Support) : Support.and x .supported = x := by
+  cases x <;> rfl
+
+/-- `refuted` absorbs the other part, up to the smaller id: two refutations keep
+the smaller id, and a part that is not refuted changes nothing. -/
+theorem Support.and_refuted_refuted (a b : Digest) :
+    Support.and (.refuted a) (.refuted b) = .refuted (Digest.min a b) := rfl
+
+theorem Support.and_refuted_supported (a : Digest) :
+    Support.and (.refuted a) .supported = .refuted a := rfl
+
+theorem Support.and_refuted_unsupported (a : Digest) :
+    Support.and (.refuted a) .unsupported = .refuted a := rfl
+
+theorem Support.and_supported_refuted (b : Digest) :
+    Support.and .supported (.refuted b) = .refuted b := rfl
+
+theorem Support.and_unsupported_refuted (b : Digest) :
+    Support.and .unsupported (.refuted b) = .refuted b := rfl
+
+/-- A chain with a refuted part is refuted, whatever the other part is. -/
+theorem Support.and_refuted_left (a : Digest) (x : Support) :
+    ∃ c, Support.and (.refuted a) x = .refuted c := by
+  cases x with
+  | supported => exact ⟨a, rfl⟩
+  | unsupported => exact ⟨a, rfl⟩
+  | refuted b => exact ⟨Digest.min a b, rfl⟩
+
+theorem Support.and_refuted_right (x : Support) (b : Digest) :
+    ∃ c, Support.and x (.refuted b) = .refuted c := by
+  cases x with
+  | supported => exact ⟨b, rfl⟩
+  | unsupported => exact ⟨b, rfl⟩
+  | refuted a => exact ⟨Digest.min a b, rfl⟩
+
+/-- Without a refutation, one unsupported part leaves the chain unsupported. -/
+theorem Support.and_unsupported_supported :
+    Support.and .unsupported .supported = .unsupported := rfl
+
+theorem Support.and_supported_unsupported :
+    Support.and .supported .unsupported = .unsupported := rfl
 
 /-- The smaller of two optional ids, with `none` the identity: the refuting id
 the fold keeps, combined across two lists. -/

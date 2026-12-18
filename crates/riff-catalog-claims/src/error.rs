@@ -12,6 +12,8 @@ pub enum ClaimsError {
         "a scoped fragment is named at one dimension, but the facet has {dimensions}"
     )]
     ScopedFragmentFacet { dimensions: usize },
+    #[error("more than {limit} paths fit the pattern: narrow the pattern or raise the limit")]
+    PathLimit { limit: usize },
     #[error(transparent)]
     Core(#[from] riff_catalog_core::CatalogError),
 }

@@ -78,7 +78,7 @@ BLAKE3 self-KATs: PASS (all baked vectors)
 
 lockstep: 2626 checks PASS, 0 FAIL
 claims: 17 checks PASS, 0 FAIL
-support: 82 checks PASS, 0 FAIL
+support: 107 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
@@ -180,14 +180,15 @@ below.
 
 ### The `support:` line
 
-`golden/support-vectors.json` holds 82 cases, one check each, compared on a line of their own after `claims:`.
+`golden/support-vectors.json` holds 107 cases, one check each, compared on a line of their own after `claims:`.
 The check reads each case, recomputes it and compares the Lean result with the one Rust wrote.
 
 | Compared | Checks |
 | --- | --- |
 | `support` over a list of evidence records, a predicate match, an acceptance and a list of checks | 64 |
 | `set_root` over a list of leaves | 18 |
-| total | 82 |
+| `Support.and` over a pair of supports | 25 |
+| total | 107 |
 
 A support case holds the records as `kind`, `id`, `predicate`, `scope`, `verdict`, `basis` and `subject_exact`; the
 predicate match as a name and an optional definition digest; the acceptance as its four sets
@@ -196,7 +197,8 @@ as `supported`, `unsupported` or `refuted` with the id Rust reports. The behavio
 set-root cases hold 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 17 leaves (so that levels with an odd count at several
 heights occur), a list with repeated leaves, one set of five leaves in three orders, and leaves that differ only in
 the first or only in the last byte (so the sort has to read the whole digest). The leaves are 32-byte digests whose
-first bytes are not in ascending order.
+first bytes are not in ascending order. A conjunction case holds two supports and the result Rust
+computes, over every pair of five supports.
 
 The support cases are written by `support_cases()` in
 `crates/riff-catalog-claims/tests/lean_support_vectors.rs`, and the ids and records in them are made up for the
@@ -393,7 +395,7 @@ a fuel argument, text is compared and joined as UTF-8 bytes, and the one sort is
   are not a proof for all records. A basis or verdict string that no vector uses would go unchecked; the
   vectors use all four bases and both verdicts. The check vector points at a link, so the spellings `claim` and
   `attestation` of a check target are not exercised in Lean.
-- The support and set-root cases are 82 chosen inputs, with ids and records made up for each case. They show that
+- The support, set-root and conjunction cases are 107 chosen inputs, with ids and records made up for each case. They show that
   Lean and Rust agree on those inputs and on each branch of the rule they were written for; the join law is the
   statement about all inputs. `set_root` is checked up to 17 leaves.
 - The check compares Lean with the committed `vectors.json`, not with a running Rust engine. It

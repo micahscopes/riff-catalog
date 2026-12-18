@@ -123,6 +123,30 @@ pub enum Support {
     Unsupported,
 }
 
+impl Support {
+    /// Both of two things hold: the support of a chain made of two parts, or
+    /// of the two sides of a diamond. The minimum in the order
+    /// `refuted < unsupported < supported`; of two refuted values the one with
+    /// the smaller id is kept.
+    ///
+    /// This is the second operation on supports, beside the evidence join (the
+    /// maximum in `unsupported < supported < refuted`, which is how the records
+    /// of one subject combine). Evidence for one statement accumulates, so a
+    /// refutation outweighs support; parts of one chain must all hold, so a
+    /// refutation of any part refutes the chain. `and` is associative,
+    /// commutative and idempotent, `Supported` is its identity and `Refuted`
+    /// absorbs everything up to the smaller id (tested here, and proved for the
+    /// Lean port in `Riffcat.Laws.Support`).
+    pub fn and(self, other: Support) -> Support {
+        match (self, other) {
+            (Support::Refuted(a), Support::Refuted(b)) => Support::Refuted(a.min(b)),
+            (Support::Refuted(a), _) | (_, Support::Refuted(a)) => Support::Refuted(a),
+            (Support::Unsupported, _) | (_, Support::Unsupported) => Support::Unsupported,
+            (Support::Supported, Support::Supported) => Support::Supported,
+        }
+    }
+}
+
 /// The support rule over `records`, which the caller has already limited to one
 /// subject. Records whose predicate `wanted` does not match are ignored.
 pub fn support<'a>(

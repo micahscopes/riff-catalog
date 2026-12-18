@@ -6,11 +6,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
-use riff_catalog_claims::{Basis, Domain, DomainKind, PredicateMatch, Scope, Verdict};
+use riff_catalog_claims::{Basis, Domain, DomainKind, PredicateMatch, Scope, Step, Verdict};
 use riff_catalog_core::{Digest, RecipeDecl, check_recipe, read_units};
 
 use crate::corpus::Corpus;
-use crate::link_cmd::{LinkAddArgs, LinkEnd, LinkFilter, SupportArgs};
+use crate::link_cmd::{DEFAULT_PATH_LIMIT, LinkAddArgs, LinkEnd, LinkFilter, PathArgs, SupportArgs, parse_step};
 use crate::queries::QueryArgs;
 use crate::subject_spec::SubjectArgs;
 use crate::{admission, claims_cmd, derive, link_cmd, node_diff, queries, view_cmd};
@@ -146,6 +146,9 @@ pub enum CoreCommand {
     /// What the attestations about one subject say about a property, and which
     /// of them count.
     Support(Box<SupportFlags>),
+    /// The chains of links that fit a pattern of relations from one subject, and
+    /// how well each is supported. Reads links and infers none.
+    Path(Box<PathFlags>),
 }
 
 #[derive(Subcommand)]
@@ -396,6 +399,46 @@ pub struct SupportFlags {
     /// it has checked). Without it only a content subject is.
     #[arg(long)]
     pub exact: bool,
+    #[command(flatten)]
+    pub at: SubjectFlags,
+}
+
+/// `path`: follow a pattern of relations over the stored links. A step is
+/// written `RELATION[@DEFINITION][:back]` (`:back` goes from a link's right
+/// subject to its left one), a subject as `link add --left` is.
+#[derive(Args)]
+pub struct PathFlags {
+    /// The subject to start from, as `row:SELECTOR`, `content:ALGORITHM:MEDIA:HEX`,
+    /// `reached:FACET:HEX` or `scoped:DIMENSION:HEX`.
+    #[arg(long)]
+    pub from: String,
+    /// One step of the pattern: `RELATION[@DEFINITION][:back]`. Repeat it for
+    /// each step, in order; `@DEFINITION` (64 hex digits) pins one definition of
+    /// the relation, and `:back` follows the links from right to left.
+    #[arg(long = "step", required = true, value_parser = parse_step)]
+    pub steps: Vec<Step>,
+    /// Assumption roots (hex, repeatable) the reader accepts.
+    #[arg(long)]
+    pub assume: Vec<String>,
+    /// Count only links about these kinds of input set, comma separated
+    /// (all, listed, generated). Exactly these. Default: all.
+    #[arg(long, value_delimiter = ',', value_parser = parse_domain_kind)]
+    pub domains: Vec<DomainKind>,
+    /// Count only links on these bases, comma separated. Default: every basis.
+    #[arg(long, value_delimiter = ',', value_parser = parse_basis)]
+    pub basis: Vec<Basis>,
+    /// Also count proof-basis links whose ends are not both exact.
+    #[arg(long)]
+    pub allow_inexact_proof: bool,
+    /// A subject the caller states to be exact (an address or fragment it has
+    /// checked), written as `--from` is; repeatable. A proof-basis link counts
+    /// only when both its ends are exact. Content subjects are exact without
+    /// being listed.
+    #[arg(long = "exact")]
+    pub exact: Vec<String>,
+    /// The most paths to find. More than this is an error, never a cut list.
+    #[arg(long, default_value_t = DEFAULT_PATH_LIMIT)]
+    pub limit: usize,
     #[command(flatten)]
     pub at: SubjectFlags,
 }
@@ -655,6 +698,20 @@ pub fn run(corpus: &mut Corpus, json: bool, command: CoreCommand) -> Result<()> 
                 exact: flags.exact,
             };
             link_cmd::support_subject(corpus, &flags.at.into_args(), &args, json)
+        }
+        CoreCommand::Path(flags) => {
+            let flags = *flags;
+            let args = PathArgs {
+                from: flags.from,
+                steps: flags.steps,
+                assume: flags.assume,
+                domains: flags.domains,
+                bases: flags.basis,
+                allow_inexact_proof: flags.allow_inexact_proof,
+                exact: flags.exact,
+                limit: flags.limit,
+            };
+            link_cmd::path_command(corpus, &flags.at.into_args(), &args, json)
         }
     }
 }

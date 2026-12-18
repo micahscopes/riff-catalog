@@ -1447,3 +1447,131 @@ fn support_subject_json_has_the_documented_fields() {
     let (success, text) = cli.run(&["support", "--subject", "nonsense", "--require", "total"]);
     assert!(!success && text.contains("is not a subject"), "{text}");
 }
+
+/// `link add` between two content subjects, with the relation definition
+/// `ab..ab` that `path` steps are pinned to below.
+fn link_content(cli: &Cli, left: u8, right: u8, relation: &str, extra: &[&str]) {
+    let (left, right) = (content_text(&Digest::from_bytes([left; 32])), content_text(&Digest::from_bytes([right; 32])));
+    let mut args = vec![
+        "link", "add", "--left", &left, "--right", &right, "--relation", relation, "--definition",
+    ];
+    let definition = "ab".repeat(32);
+    args.push(&definition);
+    args.extend_from_slice(&["--basis", "run"]);
+    args.extend_from_slice(extra);
+    cli.ok(&args);
+}
+
+/// The `path --json` document.
+fn path_report(cli: &Cli, args: &[&str]) -> serde_json::Value {
+    let mut all = vec!["--json", "path"];
+    all.extend_from_slice(args);
+    serde_json::from_str(&cli.ok(&all)).unwrap()
+}
+
+/// `path` follows a pattern over stored links, says how well each chain is
+/// supported, and treats a diamond whose second route holds only under an
+/// assumption as unsupported until the root is assumed.
+#[test]
+fn path_reports_chains_diamonds_and_assumptions() {
+    let cli = Cli::new("path-diamond");
+    let root = "5e".repeat(32);
+    link_content(&cli, 1, 2, "compiles-to", &[]);
+    link_content(&cli, 1, 3, "compiles-to", &[]);
+    link_content(&cli, 2, 4, "lowers-to", &[]);
+    link_content(&cli, 3, 4, "lowers-to", &["--assumptions", &root]);
+    let start = content_text(&Digest::from_bytes([1; 32]));
+    let end = Digest::from_bytes([4; 32]);
+    let end_id = content_subject(end).subject_id().to_hex();
+    fn pattern<'a>(start: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+        let mut args = vec!["--from", start, "--step", "compiles-to", "--step", "lowers-to"];
+        args.extend_from_slice(extra);
+        args
+    }
+
+    // The second route is conditional: one path is supported, one is not, and the
+    // diamond they make is unsupported.
+    let report = path_report(&cli, &pattern(&start, &[]));
+    let paths = report["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 2);
+    let supports: Vec<&str> = paths.iter().map(|path| path["support"].as_str().unwrap()).collect();
+    assert_eq!(supports.iter().filter(|support| **support == "supported").count(), 1, "{report}");
+    assert_eq!(supports.iter().filter(|support| **support == "unsupported").count(), 1, "{report}");
+    assert!(paths.iter().all(|path| path["end"] == end_id.as_str() && path["legs"].as_array().unwrap().len() == 2));
+    assert!(paths.iter().all(|path| path["assumptions"].as_array().unwrap().is_empty()));
+    assert_eq!(paths[0]["legs"][0]["relation"], "compiles-to");
+    assert_eq!(paths[0]["legs"][0]["direction"], "forward");
+    assert_eq!(report["diamonds"][0]["paths"], 2);
+    assert_eq!(report["diamonds"][0]["support"], "unsupported");
+    let text = cli.ok(&[&["path"][..], &pattern(&start, &[])].concat());
+    assert!(text.contains("2 paths from") && text.contains("diamond at") && text.contains("2 paths, unsupported"), "{text}");
+
+    // Assumed: both paths hold, and the one that leans on the root says so.
+    let report = path_report(&cli, &pattern(&start, &["--assume", &root]));
+    let paths = report["paths"].as_array().unwrap();
+    assert!(paths.iter().all(|path| path["support"] == "supported"), "{report}");
+    let leaning = paths.iter().filter(|path| path["assumptions"][0] == root.as_str()).count();
+    assert_eq!(leaning, 1, "{report}");
+    assert_eq!(report["diamonds"][0]["support"], "supported");
+
+    // A backward step reads the links from their right subject.
+    let back = path_report(
+        &cli,
+        &["--from", &content_text(&end), "--step", "lowers-to:back", "--step", "compiles-to:back", "--assume", &root],
+    );
+    assert_eq!(back["paths"].as_array().unwrap().len(), 2);
+    assert_eq!(back["paths"][0]["legs"][0]["direction"], "backward");
+
+    // The definition pins a relation, and a pattern no link fits is an empty list.
+    let pinned = |definition: &str| {
+        let step = format!("compiles-to@{definition}");
+        path_report(&cli, &["--from", &start, "--step", &step])["paths"].as_array().unwrap().len()
+    };
+    assert_eq!(pinned(&"ab".repeat(32)), 2);
+    assert_eq!(pinned(&"cd".repeat(32)), 0);
+    assert!(cli.ok(&["path", "--from", &start, "--step", "lowers-to"]).contains("no path fits"));
+}
+
+/// More paths than `--limit` is an error, never a shorter list; a step that is
+/// not `RELATION[@DEFINITION][:back]` is refused.
+#[test]
+fn path_limit_and_step_syntax_are_enforced() {
+    let cli = Cli::new("path-limit");
+    link_content(&cli, 1, 2, "compiles-to", &[]);
+    link_content(&cli, 1, 3, "compiles-to", &[]);
+    let start = content_text(&Digest::from_bytes([1; 32]));
+    let (success, text) = cli.run(&["path", "--from", &start, "--step", "compiles-to", "--limit", "1"]);
+    assert!(!success && text.contains("more than 1 paths"), "{text}");
+    assert!(cli.ok(&["path", "--from", &start, "--step", "compiles-to", "--limit", "2"]).contains("2 paths from"));
+    // The default limit is generous: this is the same pattern with no flag.
+    assert!(cli.ok(&["path", "--from", &start, "--step", "compiles-to"]).contains("2 paths from"));
+    for bad in ["compiles-to@zz", ":back", "@", ""] {
+        let (success, text) = cli.run(&["path", "--from", &start, "--step", bad]);
+        assert!(!success, "step `{bad}` was accepted: {text}");
+    }
+    let (_, text) = cli.run(&["path", "--from", &start, "--step", "compiles-to@zz"]);
+    assert!(text.contains("not a definition"), "{text}");
+    // A path needs at least one step.
+    let (success, _) = cli.run(&["path", "--from", &start]);
+    assert!(!success);
+}
+
+/// A proof-basis link between two addresses counts for `path` only when the
+/// caller says both are exact, as `support --exact` does for one subject.
+#[test]
+fn path_exactness_is_stated_by_the_caller_for_each_end() {
+    let cli = Cli::new("path-exact");
+    cli.ok(&[
+        "link", "add", "--unit", "toy-fn", "--left", "row:w::=f", "--right", "row:w::=g",
+        "--relation", "refines", "--definition", &"ab".repeat(32), "--basis", "proof",
+    ]);
+    let support_of = |extra: &[&str]| {
+        let mut args = vec!["--from", "row:w::=f", "--step", "refines", "--unit", "toy-fn"];
+        args.extend_from_slice(extra);
+        path_report(&cli, &args)["paths"][0]["support"].clone()
+    };
+    assert_eq!(support_of(&[]), "unsupported");
+    assert_eq!(support_of(&["--exact", "row:w::=f"]), "unsupported", "one end is not enough");
+    assert_eq!(support_of(&["--exact", "row:w::=f", "--exact", "row:w::=g"]), "supported");
+    assert_eq!(support_of(&["--allow-inexact-proof"]), "supported");
+}

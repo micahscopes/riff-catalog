@@ -21,6 +21,7 @@ in Lean that must agree with the Rust one byte for byte.
 | What do two compilers make of the same program, and where do they part? | [comparing](docs/comparing.md), [command line](docs/command-line.md) |
 | Can other data point at one part of a program by a stable address, without changing the program's own representation? | `node_digests` and `scoped_digests` in `riff-catalog-core` |
 | Who says these two things are equivalent, and on what evidence? | [claims](docs/claims.md) |
+| Two routes from a source to its output: do the links along each hold, and does the diamond close? | [`examples/diamond`](examples/diamond), [claims](docs/claims.md#paths-and-diamonds) |
 
 ## Try it
 

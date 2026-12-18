@@ -15,7 +15,9 @@
 //! and links carry a [`Scope`] (assumptions and inputs), a [`Basis`] (proof,
 //! test, run) and a [`Verdict`]; a [`Check`] confirms or contradicts an earlier
 //! record without rewriting it. Whether such records support a property is
-//! decided in one place, [`support()`], for every reader.
+//! decided in one place, [`support()`], for every reader. [`paths()`] reads links
+//! along a pattern a reader declares and says how well each chain is supported;
+//! it infers no link and stores nothing.
 //!
 //! The core contract (invariant I11): **claims are inputs, not discoveries.**
 //! Nothing here inspects witness payloads — a wrong witness merges, and the
@@ -31,6 +33,7 @@ mod claim;
 mod closure;
 mod error;
 mod link;
+mod path;
 mod scope;
 mod subject;
 mod support;
@@ -42,6 +45,7 @@ pub use claim::{Claim, ClaimSet, Relation, Witness};
 pub use closure::{ClaimGatedIndex, ClaimGatedLookup, FacetClosure};
 pub use error::ClaimsError;
 pub use link::{Link, LinkSet};
+pub use path::{Direction, Leg, Path, Step, closing_leg, diamond, paths};
 pub use scope::{Acceptance, Basis, Domain, DomainKind, Predicate, Rejection, Scope, Verdict};
 pub use subject::{ContentAlgorithm, FragmentKind, Subject};
 pub use support::{Evidence, LeftOut, PredicateMatch, RefutedTargets, Support, left_out, support};

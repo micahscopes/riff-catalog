@@ -91,7 +91,7 @@ riffcat-core attest list        # claims, attestations, links and checks
 library, for example `corpus.append("links", &[Record::Link { .. }])`; checks are written through the library. Ids are computed in
 `riff-catalog-claims` with the same encoding as the other records, and the Lean port checks them
 ([`lean/`](../lean/README.md)). The Lean port also recomputes the support rule above and `set_root` on recorded cases, and
-proves that the support of two lists of evidence put together is the join of their supports.
+proves that the support of two lists of evidence put together is the join of their supports. It also proves the laws of the conjunction used by `path` (below).
 
 ## Naming a subject on the command line
 
@@ -151,6 +151,58 @@ refutation, which blocks support), `basis_not_accepted`, `needs_exact_subject`, 
 `domain_not_accepted`. Attestations of other properties, or of another definition when `--definition` is given, are not
 listed. The verdict is computed by `riff_catalog_claims::support`; the reasons by `riff_catalog_claims::left_out`,
 which asks `Acceptance::rejection`, the same function `Acceptance::accepts` is defined by.
+
+## Paths and diamonds
+
+Links are never closed under composition: two links that share a subject do not make a third. `path` reads the stored
+links along a pattern the reader declares, infers nothing and stores nothing. A pattern is a list of steps, each a
+relation (and optionally one definition of it) followed from a link's left subject to its right one, or backwards.
+
+```sh
+riffcat-core path --from content:sha256:source/1:<64 hex digits> \
+  --step compiles-to --step lowers-to --assume <root>
+riffcat-core path --from content:sha256:evm-runtime/1:<64 hex digits> \
+  --step lowers-to:back --step compiles-to:back --json
+```
+
+`--from` is a subject written as `link add --left` is, and shares its `--unit`, `--mode`, `--facet` and `--recipe`.
+`--step RELATION[@DEFINITION][:back]` is repeated once for each step, in order; `@DEFINITION` (64 lowercase hex digits)
+pins one definition of the relation, and `:back` follows the links from their right subject to their left one. A
+relation name that contains `@` or ends in `:back` cannot be written this way. `--assume`, `--domains`, `--basis` and
+`--allow-inexact-proof` are those of `support`.
+
+Each path is a chain of legs, one for each step. A leg groups every link between one pair of subjects that matches its
+step, and its support is the support rule over those links (so a refuting link, or a link a refuting check points at,
+is read as it is for `support`). A proof-basis link counts only when both its ends are exact. A content subject is
+exact. An address or fragment is exact only when the caller says so with `--exact SUBJECT` (repeatable, written as
+`--from` is), because the tool has no node-level rows to look the bit up in.
+
+The support of a path is the conjunction of its legs: refuted if any leg is refuted (the link with the smallest id is
+named), otherwise unsupported if any leg is unsupported, otherwise supported. This is the minimum in the order
+refuted, unsupported, supported, where the join of evidence for one statement is the maximum in the order unsupported,
+supported, refuted: records about one subject accumulate and a refutation outweighs support, while the parts of one
+chain must all hold. A path also lists the assumption roots of the links that counted along it, so a path that holds
+only under `--assume ROOT` says which root it relies on.
+
+Paths are ordered by end subject id, then by the link ids of their legs, and are listed whatever their support. At
+most `--limit` paths (default 1000) are found: more than that is an error, never a shorter list. Two paths from one
+start close a diamond when they end at the same subject, or when a link joins their two ends; its support is the
+conjunction of the supports of its parts. The command reports the first kind: a line `diamond at END` for each end that more than one path
+reaches, with the conjunction of those paths (`--json` has the same in `diamonds`). The second kind is the library's
+`riff_catalog_claims::diamond`, given a leg that `closing_leg` reads from a step. A diamond with unequal ends and no
+joining link is unsupported, and no such link is inferred. See [`examples/diamond`](../examples/diamond).
+
+With `--json`, `path` prints one object: `start` (the start's subject id) and `start_label`; `paths`, each with `end`,
+`end_label`, `support` (`"supported"`, `"unsupported"` or `{"refuted":"<link id>"}`), `assumptions` (roots) and `legs`;
+and `diamonds`, each with `end`, `end_label`, `paths` (how many reach it) and `support`. A leg has `relation`,
+`direction` (`forward` or `backward`), `from` and `to` (subject ids in the direction of travel), `support` and `links`
+(every link between the two that matches the step).
+
+```json
+{"start":"<hex>","start_label":"sha256 source/1 98f004db3f9322eb","paths":[{"end":"<hex>","end_label":"sha256 evm-runtime/1 1b2b45c5f4de31f8",
+ "support":"supported","assumptions":[],"legs":[{"relation":"compiles-to","direction":"forward","from":"<hex>","to":"<hex>",
+ "support":"supported","links":["<link id>"]}]}],"diamonds":[]}
+```
 
 Every record carries `schema_version` 4 (4 added fragment subjects; every id changed with it). A corpus that holds a claim, attestation, link or check of another version
 still answers digest queries, but the commands that read those records stop with the file and line and the advice to

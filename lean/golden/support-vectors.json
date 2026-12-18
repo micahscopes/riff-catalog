@@ -1,4 +1,357 @@
 {
+  "and_cases": [
+    {
+      "expected": {
+        "support": "supported"
+      },
+      "left": {
+        "support": "supported"
+      },
+      "name": "supported_and_supported",
+      "right": {
+        "support": "supported"
+      }
+    },
+    {
+      "expected": {
+        "support": "unsupported"
+      },
+      "left": {
+        "support": "supported"
+      },
+      "name": "supported_and_unsupported",
+      "right": {
+        "support": "unsupported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "supported"
+      },
+      "name": "supported_and_refuted_low_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "supported"
+      },
+      "name": "supported_and_refuted_high_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "supported"
+      },
+      "name": "supported_and_refuted_low_first_byte",
+      "right": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "support": "unsupported"
+      },
+      "left": {
+        "support": "unsupported"
+      },
+      "name": "unsupported_and_supported",
+      "right": {
+        "support": "supported"
+      }
+    },
+    {
+      "expected": {
+        "support": "unsupported"
+      },
+      "left": {
+        "support": "unsupported"
+      },
+      "name": "unsupported_and_unsupported",
+      "right": {
+        "support": "unsupported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "unsupported"
+      },
+      "name": "unsupported_and_refuted_low_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "unsupported"
+      },
+      "name": "unsupported_and_refuted_high_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "support": "unsupported"
+      },
+      "name": "unsupported_and_refuted_low_first_byte",
+      "right": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "name": "refuted_low_last_byte_and_supported",
+      "right": {
+        "support": "supported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "name": "refuted_low_last_byte_and_unsupported",
+      "right": {
+        "support": "unsupported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "name": "refuted_low_last_byte_and_refuted_low_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "name": "refuted_low_last_byte_and_refuted_high_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "name": "refuted_low_last_byte_and_refuted_low_first_byte",
+      "right": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "name": "refuted_high_last_byte_and_supported",
+      "right": {
+        "support": "supported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "name": "refuted_high_last_byte_and_unsupported",
+      "right": {
+        "support": "unsupported"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "name": "refuted_high_last_byte_and_refuted_low_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "name": "refuted_high_last_byte_and_refuted_high_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      },
+      "name": "refuted_high_last_byte_and_refuted_low_first_byte",
+      "right": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "name": "refuted_low_first_byte_and_supported",
+      "right": {
+        "support": "supported"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "name": "refuted_low_first_byte_and_unsupported",
+      "right": {
+        "support": "unsupported"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "name": "refuted_low_first_byte_and_refuted_low_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444401",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "name": "refuted_low_first_byte_and_refuted_high_last_byte",
+      "right": {
+        "id": "4444444444444444444444444444444444444444444444444444444444444480",
+        "support": "refuted"
+      }
+    },
+    {
+      "expected": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "left": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      },
+      "name": "refuted_low_first_byte_and_refuted_low_first_byte",
+      "right": {
+        "id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0ff0",
+        "support": "refuted"
+      }
+    }
+  ],
   "claims_schema_version": 4,
   "format": 1,
   "set_root_cases": [

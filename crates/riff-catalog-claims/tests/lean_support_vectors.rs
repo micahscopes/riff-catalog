@@ -1,16 +1,19 @@
-//! Golden vectors for the Lean port of the support rule and of `set_root` (see
-//! `lean/README.md`).
+//! Golden vectors for the Lean port of the support rule, of `set_root` and of
+//! the conjunction of two supports (see `lean/README.md`).
 //!
-//! Two kinds of case, each with the answer this crate computes:
+//! Three kinds of case, each with the answer this crate computes:
 //!
 //! - support cases: a list of evidence records, a predicate match, an
 //!   acceptance, a list of checks, and the result of `riff_catalog_claims::support`;
-//! - set-root cases: a list of leaves and the result of `riff_catalog_core::set_root`.
+//! - set-root cases: a list of leaves and the result of `riff_catalog_core::set_root`;
+//! - and cases: two supports and the result of `Support::and`, on every pair of
+//!   a small table.
 //!
 //! The Lean executable (`lake exe check`) reads the cases back, recomputes each
-//! answer with `Riffcat.Claims.support` and `Riffcat.setRoot`, and compares.
+//! answer with `Riffcat.Claims.support`, `Riffcat.setRoot` and
+//! `Riffcat.Claims.Support.and`, and compares.
 //!
-//! Regenerate the file after a change to the support rule or to `set_root`:
+//! Regenerate the file after a change to the support rule, `Support::and` or `set_root`:
 //!   cargo test -p riff-catalog-claims --test lean_support_vectors -- --ignored
 //!
 //! An ordinary test in this file checks the other direction: the committed
@@ -216,11 +219,7 @@ impl Case {
     }
 
     fn json(&self) -> Value {
-        let result = match self.result() {
-            Support::Supported => json!({"support": "supported"}),
-            Support::Unsupported => json!({"support": "unsupported"}),
-            Support::Refuted(id) => json!({"support": "refuted", "id": id.to_hex()}),
-        };
+        let result = support_json(self.result());
         json!({
             "name": self.name,
             "records": self.records.iter().map(Record::json).collect::<Vec<_>>(),
@@ -237,6 +236,15 @@ impl Case {
             "checks": self.checks.iter().map(|check| serde_json::to_value(check).unwrap()).collect::<Vec<_>>(),
             "expected": result,
         })
+    }
+}
+
+/// A support as the vectors write it.
+fn support_json(support: Support) -> Value {
+    match support {
+        Support::Supported => json!({"support": "supported"}),
+        Support::Unsupported => json!({"support": "unsupported"}),
+        Support::Refuted(id) => json!({"support": "refuted", "id": id.to_hex()}),
     }
 }
 
@@ -713,6 +721,35 @@ fn set_root_cases() -> Vec<(&'static str, Vec<Digest>)> {
     ]
 }
 
+/// The supports the conjunction is tried on, every pair of them: the three
+/// shapes, and three refutations whose ids order differently in the last byte
+/// and in the first byte.
+fn and_table() -> Vec<(&'static str, Support)> {
+    vec![
+        ("supported", Support::Supported),
+        ("unsupported", Support::Unsupported),
+        ("refuted_low_last_byte", Support::Refuted(id(0x44, 0x01))),
+        ("refuted_high_last_byte", Support::Refuted(id(0x44, 0x80))),
+        ("refuted_low_first_byte", Support::Refuted(id(0x0f, 0xf0))),
+    ]
+}
+
+fn and_cases() -> Vec<Value> {
+    let table = and_table();
+    let mut cases = Vec::new();
+    for (left_name, left) in &table {
+        for (right_name, right) in &table {
+            cases.push(json!({
+                "name": format!("{left_name}_and_{right_name}"),
+                "left": support_json(*left),
+                "right": support_json(*right),
+                "expected": support_json(left.and(*right)),
+            }));
+        }
+    }
+    cases
+}
+
 fn vectors() -> Value {
     let set_roots: Vec<Value> = set_root_cases()
         .into_iter()
@@ -729,6 +766,7 @@ fn vectors() -> Value {
         "claims_schema_version": CLAIMS_SCHEMA_VERSION,
         "support_cases": support_cases().iter().map(Case::json).collect::<Vec<_>>(),
         "set_root_cases": set_roots,
+        "and_cases": and_cases(),
     })
 }
 
@@ -773,6 +811,7 @@ fn the_cases_cover_every_result_and_the_set_root_shapes() {
     names.dedup();
     assert_eq!(names.len(), cases.len(), "two cases share a name");
 
+    assert_eq!(and_cases().len(), 25, "every pair of five supports");
     let roots = set_root_cases();
     for count in [0usize, 1, 2, 3, 4, 5, 8, 9] {
         assert!(

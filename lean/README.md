@@ -21,7 +21,7 @@ The first run builds for a few minutes. A passing run ends with:
 ```
 lockstep: 2626 checks PASS, 0 FAIL
 claims: 17 checks PASS, 0 FAIL
-support: 82 checks PASS, 0 FAIL
+support: 107 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
@@ -70,7 +70,8 @@ that the layouts agree for every record.
 `Riffcat/Support.lean` is the rule that decides whether the records about a subject support a property
 (`support` in `riff-catalog-claims`), with the reader's `Acceptance`, the `PredicateMatch` and the targets that
 refuting checks point at. `Riffcat/SetRoot.lean` is `set_root`, the merkle root of a set of digests, which scopes
-use for their assumptions and their listed inputs. The `support:` line compares both with Rust, on the cases in
+use for their assumptions and their listed inputs. `Support.and`, the conjunction that combines the legs
+of a chain of links, is there too. The `support:` line compares all three with Rust, on the cases in
 `golden/support-vectors.json`:
 
 - 64 support cases. Each is a list of evidence records, a predicate match, an acceptance (all four fields,
@@ -83,6 +84,8 @@ use for their assumptions and their listed inputs. The `support:` line compares 
   by name or by definition.
 - 18 set-root cases: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 and 17 leaves, repeated leaves, one set given in three orders,
   and leaves that differ only in the first or only in the last byte.
+- 25 conjunction cases: `Support.and` on every pair of five supports (supported, unsupported and three
+  refutations whose ids differ in the last byte or in the first), with the result Rust computes.
 
 The file is written by an ignored Rust test, and an ordinary test checks that it is current:
 
@@ -119,6 +122,10 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
   the smaller id. It is associative, commutative and idempotent, with unsupported as identity. So the order of the
   records, and how a list is cut into batches, cannot change the answer. The proof includes that the byte order
   on digests is a strict total order.
+- The conjunction of supports (`Support.and`, in the same file), which combines the legs of a chain of links:
+  the smaller of two results in the order refuted, unsupported, supported, and of two refutations the one with
+  the smaller id. It is associative, commutative and idempotent, with supported as identity, and a refuted part
+  makes the whole refuted. So the order the legs of a chain are combined in cannot change its support.
 
 **Stated, not proved yet:**
 

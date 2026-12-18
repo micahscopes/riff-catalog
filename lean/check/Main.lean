@@ -30,8 +30,9 @@ so the lockstep count above is unchanged.
 Then reads `lean/golden/support-vectors.json` (written by
 `crates/riff-catalog-claims/tests/lean_support_vectors.rs`): support cases (a list of
 evidence records, a predicate match, an acceptance and a list of checks, with the
-result of the Rust `support`) and set-root cases (a list of leaves with the Rust
-`set_root`). Each case is recomputed with `Riffcat.Claims.support` or `Riffcat.setRoot`
+result of the Rust `support`), set-root cases (a list of leaves with the Rust
+`set_root`) and conjunction cases (two supports with the Rust `Support::and`). Each case
+is recomputed with `Riffcat.Claims.support`, `Riffcat.setRoot` or `Riffcat.Claims.Support.and`
 and compared. That is reported on a third line, `support: N checks PASS, M FAIL`.
 
 Exit code is nonzero on any mismatch, so this doubles as a CI gate.
@@ -581,6 +582,26 @@ private def setRootCase (case : Json.Value) : Option String :=
     let want := (case.field "root").asStr!
     if got == want then none else some s!"expected {want} got {got}"
 
+/-- A support as the vectors write it: `{"support": "refuted", "id": hex}` or the bare name. -/
+private def decodeSupport (v : Json.Value) : Except String Support :=
+  match (v.field "support").asStr! with
+  | "supported" => pure .supported
+  | "unsupported" => pure .unsupported
+  | "refuted" => do return .refuted (← digestOfHex (v.field "id").asStr!)
+  | other => throw s!"unknown support {other}"
+
+/-- One check per conjunction case: Lean's `Support.and` of the two decoded supports
+equals the Rust result. -/
+private def andCase (case : Json.Value) : Option String :=
+  match (do
+    let left ← decodeSupport (case.field "left")
+    let right ← decodeSupport (case.field "right")
+    return Support.and left right : Except String Support) with
+  | .error e => some s!"ERROR {e}"
+  | .ok got =>
+    let want := expectedSupport (case.field "expected")
+    if got.render == want then none else some s!"expected {want} got {got.render}"
+
 def supportChecks (json : Json.Value) : IO Counters := do
   let mut c : Counters := {}
   let fileVersion := (json.field "claims_schema_version").asInt!
@@ -591,6 +612,8 @@ def supportChecks (json : Json.Value) : IO Counters := do
     c ← check c s!"support case {(case.field "name").asStr!}" (supportCase case)
   for case in (json.field "set_root_cases").asArr! do
     c ← check c s!"set_root case {(case.field "name").asStr!}" (setRootCase case)
+  for case in (json.field "and_cases").asArr! do
+    c ← check c s!"and case {(case.field "name").asStr!}" (andCase case)
   return c
 
 partial def main : IO UInt32 := do

@@ -44,6 +44,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `claim`, `attest` | records that two addresses are equivalent, or that one subject has a property, with the evidence; see [claims](claims.md) |
 | `link add`, `link list` | records and lists directed links between subjects (stored rows, files, fragments), and can store a file as the right end; see [claims](claims.md#naming-a-subject-on-the-command-line) |
 | `support` | what the attestations about one subject say about a property, which of them count and why the others do not |
+| `path` | the chains of links that fit a pattern of relations from one subject, how well each is supported, and the diamonds they close; infers no link; see [claims](claims.md#paths-and-diamonds) |
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`).
 

@@ -3,7 +3,7 @@ When records support a property, mirroring `crates/riff-catalog-claims/src/suppo
 and the `Acceptance` type of `scope.rs`.
 
 Mirrors: `Support`, `Acceptance` (with `Default` and `accepts`), `DomainKind`,
-`PredicateMatch`, `RefutedTargets`, `Evidence` and `support`.
+`PredicateMatch`, `RefutedTargets`, `Evidence`, `support` and `Support::and`.
 
 Sets are lists. A member is found by an equality test that is clean on this
 Lean version (digests compare by their bytes, the other element types by
@@ -14,7 +14,9 @@ Rust code reads an iterator: left to right, once.
 `support` is a left fold with a two-part state (some record holds and is counted,
 the smallest id among the refuting records). `Riffcat.Laws.Support` proves what
 follows from that shape: the fold over two lists joined is the join of the two
-folds, and `Support.join` is a commutative idempotent monoid.
+folds, and `Support.join` is a commutative idempotent monoid. `Support.and`, the
+conjunction used to combine the legs of a chain of links, is the other operation
+on `Support`; its laws are proved there too.
 -/
 
 import Riffcat.Claims
@@ -188,6 +190,27 @@ def Support.join : Support → Support → Support
   | .supported, .unsupported => .supported
   | .unsupported, .refuted b => .refuted b
   | .unsupported, .supported => .supported
+  | .unsupported, .unsupported => .unsupported
+
+/-- The conjunction of two supports, as the legs of a chain combine (Rust
+`Support::and`): the minimum in the order `refuted < unsupported < supported`, and
+of two refuted values the one with the smaller id. One refuted part refutes the
+chain, otherwise one unsupported part leaves it unsupported. This is the second
+operation beside `Support.join`: evidence for one statement accumulates (the
+maximum, a refutation outweighs support), the parts of one chain must all hold
+(the minimum, a refutation of any part refutes the chain).
+`Riffcat.Laws.Support` proves that `and` is associative, commutative and
+idempotent, that `supported` is its identity and that `refuted` absorbs the
+rest up to the smaller id. -/
+def Support.and : Support → Support → Support
+  | .refuted a, .refuted b => .refuted (Digest.min a b)
+  | .refuted a, .supported => .refuted a
+  | .refuted a, .unsupported => .refuted a
+  | .supported, .refuted b => .refuted b
+  | .supported, .supported => .supported
+  | .supported, .unsupported => .unsupported
+  | .unsupported, .refuted b => .refuted b
+  | .unsupported, .supported => .unsupported
   | .unsupported, .unsupported => .unsupported
 
 /-- A rendering for reports: `supported`, `unsupported`, or `refuted <hex>`. -/
