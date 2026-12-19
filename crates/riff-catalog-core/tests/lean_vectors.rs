@@ -771,6 +771,32 @@ fn corpus() -> Vec<Vector> {
                 child(o, "p", "arg", 0, o, "c"),
             ],
         },
+        // 8e. the shape of case (i) with non-ASCII field names, so that the
+        //     joint pass builds field names of the form `<dimension>/<name>`
+        //     from names of two, three and four UTF-8 bytes per character:
+        //     "é" (2 bytes), "名" (3 bytes), "𝛼" (4 bytes), and one name that
+        //     mixes ASCII with all three. The children differ in several
+        //     dimensions, so the pairs are flagged under free keys and the
+        //     joint pass answers the facets over those dimensions.
+        Vector {
+            name: "joint_unicode_names",
+            graph_key: ("test.unit", "g", "unit:0", "unit"),
+            ops: vec![
+                node("n", o, "p", "call"),
+                node("n", o, "a", "op"),
+                node("n", o, "b", "op"),
+                ftext(o, "a", Names, "nom_é", "add"),
+                ftext(o, "a", Types, "名前", "u8"),
+                fu64(o, "a", Constants, "v𝛼", 1),
+                ftext(o, "a", Types, "t_é名𝛼_x", "w"),
+                ftext(o, "b", Names, "nom_é", "mul"),
+                ftext(o, "b", Types, "名前", "u16"),
+                fu64(o, "b", Constants, "v𝛼", 2),
+                ftext(o, "b", Types, "t_é名𝛼_x", "w"),
+                child(o, "p", "arg", 0, o, "a"),
+                child(o, "p", "arg", 0, o, "b"),
+            ],
+        },
         // 9. a larger graph: a deep chain, a node with many ordered children,
         //    fields in every dimension (one record over 3 KB), cycles of
         //    dependency and of reference edges, edges between components and

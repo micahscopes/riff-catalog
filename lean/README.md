@@ -19,7 +19,7 @@ depends on the library, so the library can be audited without it (see "Auditing 
 The first run builds for a few minutes. A passing run ends with:
 
 ```
-lockstep: 2626 checks PASS, 0 FAIL
+lockstep: 2798 checks PASS, 0 FAIL
 claims: 17 checks PASS, 0 FAIL
 support: 107 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
@@ -27,7 +27,7 @@ ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 
 ## What it checks
 
-- 14 test graphs (13 small ones and one of 45 nodes), each hashed with bound keys and with free keys.
+- 15 test graphs (14 small ones and one of 45 nodes), each hashed with bound keys and with free keys. One of them has non-ASCII field names at a facet that needs the joint pass: the joint pass builds each field name from the dimension name, a slash and the original name through the Lean UTF-8 decoder, so a decoding error would change a hash and the comparison would fail.
 - For each: the hash per dimension, the bare-shape hash, and the addresses of four facets.
 - For each: whether an address is exact, meaning that equal addresses imply the same graph rather than only
   graphs that colour refinement cannot tell apart. That is the bits for the bare shape and for each dimension
@@ -96,7 +96,7 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 
 ## What it does not show
 
-- It is evidence about those 14 graphs, and the 17 claims records, only. Thirteen are small (at most five nodes);
+- It is evidence about those 15 graphs, and the 17 claims records, only. Fourteen are small (at most five nodes);
   one has 45 nodes.
 - It compares against the saved file, not a running Rust engine. A Rust test (`cargo test`) checks that the
   engine still produces the saved file. After a change to the hashing in Rust, that test fails until the file is

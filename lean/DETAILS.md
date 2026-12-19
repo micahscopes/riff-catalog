@@ -76,48 +76,48 @@ It prints the failing comparisons and exits with status 1 if any fails. A passin
 ```
 BLAKE3 self-KATs: PASS (all baked vectors)
 
-lockstep: 2626 checks PASS, 0 FAIL
+lockstep: 2798 checks PASS, 0 FAIL
 claims: 17 checks PASS, 0 FAIL
 support: 107 checks PASS, 0 FAIL
 ALL GREEN: Lean spec matches the Rust corpus byte for byte.
 ```
 
-2626 is the count on this tree. It changes when the test graphs or the comparisons change. The claims and support
+2798 is the count on this tree. It changes when the test graphs or the comparisons change. The claims and support
 lines have their own counts, so they do not move the lockstep one.
 
 ## What the check covers
 
-The test graphs are the 14 vectors in `golden/vectors.json`. Each is hashed under two policies
-(recipe `test/1`; keys `bound` and keys `free`), which gives 28 results.
+The test graphs are the 15 vectors in `golden/vectors.json`. Each is hashed under two policies
+(recipe `test/1`; keys `bound` and keys `free`), which gives 30 results.
 
 | Compared | Checks |
 | --- | --- |
 | BLAKE3 against the 15 values baked into `Hash/Blake3Test.lean` (one check for all 15) | 1 |
 | BLAKE3 against the Rust `blake3` crate, 15 input lengths | 15 |
 | policy ids | 2 |
-| `graph.full` digest, 5 dimensions x 28 results | 140 |
-| bare-shape digest | 28 |
-| `mixed_pairs` mask | 28 |
-| number of stored joint digests | 28 |
-| each stored joint digest | 48 |
-| facets, 4 per result (112), 4 checks each | 448 |
-| number of nodes, 28 results | 28 |
-| per node: own-facts digests, reached-content digests, component digests (158 nodes x 3) | 474 |
-| per node: position of its component (158 nodes) | 158 |
-| number of nodes with an address, 2 facets x 28 results | 56 |
-| per node: its address at the `full` and `names_types` facets (158 nodes x 2) | 316 |
-| number of components, 28 results | 28 |
-| per component: members, digests (138 components x 2) | 276 |
-| edges between components: the whole list, in order, 28 results | 28 |
-| every such edge goes to a lower component index, 28 results | 28 |
-| bare shape is discrete (`shape_discrete`), 28 results | 28 |
-| number of dimensions with a recorded discreteness, 28 results | 28 |
-| the final colouring of a dimension is discrete (`graph_discrete`), 5 dimensions x 28 results | 140 |
-| each stored joint pass is discrete (`discrete`) | 48 |
-| facets: the `exact` bit together with the address, 112 facets | 112 |
-| facets: `facet_exact` from the hashes alone, 112 facets | 112 |
-| the one-call `graph_address_with_exactness`, `full` facet, 28 results | 28 |
-| total | 2626 |
+| `graph.full` digest, 5 dimensions x 30 results | 150 |
+| bare-shape digest | 30 |
+| `mixed_pairs` mask | 30 |
+| number of stored joint digests | 30 |
+| each stored joint digest | 64 |
+| facets, 4 per result (120), 4 checks each | 480 |
+| number of nodes, 30 results | 30 |
+| per node: own-facts digests, reached-content digests, component digests (164 nodes x 3) | 492 |
+| per node: position of its component (164 nodes) | 164 |
+| number of nodes with an address, 2 facets x 30 results | 60 |
+| per node: its address at the `full` and `names_types` facets (164 nodes x 2) | 328 |
+| number of components, 30 results | 30 |
+| per component: members, digests (144 components x 2) | 288 |
+| edges between components: the whole list, in order, 30 results | 30 |
+| every such edge goes to a lower component index, 30 results | 30 |
+| bare shape is discrete (`shape_discrete`), 30 results | 30 |
+| number of dimensions with a recorded discreteness, 30 results | 30 |
+| the final colouring of a dimension is discrete (`graph_discrete`), 5 dimensions x 30 results | 150 |
+| each stored joint pass is discrete (`discrete`) | 64 |
+| facets: the `exact` bit together with the address, 120 facets | 120 |
+| facets: `facet_exact` from the hashes alone, 120 facets | 120 |
+| the one-call `graph_address_with_exactness`, `full` facet, 30 results | 30 |
+| total | 2798 |
 
 The facets are `full` (all five dimensions), `names_blind` (all but names), `structure_only` and
 `names_types`. Each gets four checks: its id; Lean's choice between combined and joint equals the
@@ -144,8 +144,16 @@ each); `mixed_values` (text, negative
 `joint_pairs_a`, `joint_pairs_b` and `joint_three_way` (children that the bare shape cannot tell
 apart, differing in names and types, or in kind, names and a constant); `joint_twins` (three such
 children, two of which agree in names and types and differ in a constant, so that the joint pass at
-names and types is flagged but not discrete); `large_mixed`, below.
+names and types is flagged but not discrete); `joint_unicode_names` (two children as in `joint_pairs_a`,
+with non-ASCII field names of 2, 3 and 4 UTF-8 bytes per character, and one name mixing them with ASCII);
+`large_mixed`, below.
 `u64` and `bool` values occur in `single_node`.
+
+The corpus includes non-ASCII field names at a facet that needs the joint pass (`joint_unicode_names`, free keys).
+This matters for the Lean port because the joint pass builds each field name as the dimension name, a slash and the
+original name with `strCat`, which goes through UTF-8 bytes and the hand-written decoder `utf8Chars`/`utf8ToString`,
+so a decoding error would change a hash. Before this graph the only non-ASCII text in the corpus was a field value,
+in a graph whose mask is zero.
 
 `large_mixed` has 45 nodes, 38 child edges and 25 other edges, built by `large_mixed_ops()` in the Rust test. It
 holds a chain of 12 nodes, each the only child of the one before; a `call` node with 10 children under distinct
@@ -472,7 +480,7 @@ a fuel argument, text is compared and joined as UTF-8 bytes, and the one sort is
   `crates/riff-catalog-core/tests/lean_vectors.rs`: `cargo test` fails when the engine's digests on
   these graphs no longer match the committed file, and the file is brought up to date only by
   regenerating it and running `lake exe check`.
-- Thirteen of the 14 test graphs are small: at most 5 nodes, and cycles only of length 2. Only
+- Fourteen of the 15 test graphs are small: at most 5 nodes, and cycles only of length 2. Only
   `large_mixed` (45 nodes, cycles of 3 and 5 nodes, a field in the structure dimension) is larger. The graphs
   use one recipe name, node keys of the `entity` kind only (not `derived`), edge roles `reference`,
   `dependency`, `call`, `data` and `origin` only (not `graph`, `control`), and always request all five dimensions.
