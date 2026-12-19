@@ -226,7 +226,7 @@ files; `lake build` compiles them. The law numbers are the section headings in `
 | 2 Facets refine (`facet_refinement`) | proved | per-dimension digest maps, not addresses; equal on a set of dimensions implies equal on a subset |
 | 2 Facets refine, for addresses (`facet_address_refines`, `FacetAddressRefines`) | proved | two graphs whose combined addresses at a facet have equal digests have equal per-dimension graph digests on the facet's dimensions, or the two byte strings hashed for the two address digests are different and have one digest (`CollisionOn` those two) |
 | 3 Transport (`transport_factors`, `transport_respects`) | proved | per-dimension digest maps and `Quot`, not addresses or the hasher; the universal property of a quotient |
-| 4 Free keys (`FreeKeysRenameInvariant`) | stated | renaming node keys by a renaming that is faithful on canonical key bytes (`KeyFaithful`) leaves every per-dimension graph digest unchanged |
+| 4 Free keys (`FreeKeysRenameInvariant`) | stated | renaming node keys by a renaming that is faithful on canonical key bytes (`KeyFaithful`) leaves every per-dimension graph digest unchanged, for graphs with fewer than 2^32 nodes |
 | 4 sanity (`keyFaithful_id`, `keyFaithful_comp`) | proved | the identity and composites of faithful renamings are faithful |
 | 5a Refinement stops (`RefinementStabilizes`) | stated | colour refinement stops splitting within as many rounds as there are members |
 | 5b Member order (`component_digest_order_free`) | proved | `componentDigest` returns the same result for every ordering of the member list |
@@ -333,7 +333,7 @@ in `Laws.lean`; no proof establishes it.
 ### Stated, not proved
 
 - `FreeKeysRenameInvariant` (Law 4): with free keys, renaming a graph's node keys by a faithful function leaves every
-  per-dimension graph digest unchanged. A renaming is faithful (`KeyFaithful`) when two renamed keys have equal
+  per-dimension graph digest unchanged, for a graph with fewer than 2^32 nodes. A renaming is faithful (`KeyFaithful`) when two renamed keys have equal
   canonical key bytes exactly when the original keys had. Plain injectivity is not enough: `Name` has an ordinary
   constructor, so a `NodeKey` can hold a name with the unit separator byte, and two different `NodeKey` values can
   then have the same canonical bytes (an `example` in `Laws.lean` builds a pair). The engine compares keys by
@@ -377,7 +377,7 @@ same colours.
   dropped, by definition (`Hashing.result`). So the set cannot drift from the pipeline, and nothing needs to be proved
   about the log. The law 4 statement (`FreeKeysRenameInvariant`) needs no `CollisionOn`: it
   concludes equal digests from equal bytes, which holds because hashing is a function. The one width it depends on is
-  the node count, because node ids are `u32` (`View.build`); the statement does not bound it.
+  the node count, because node ids are `u32` (`View.build`), so the statement requires `g.nodes.length < 2^32`.
 
 Earlier versions of the file gave these as axioms. Two were false as written (the refinement law
 had a counterexample, so the axioms were inconsistent together; the key-renaming law lacked a

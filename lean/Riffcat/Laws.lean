@@ -22,7 +22,7 @@ needs it must take it as a hypothesis. There are no axioms in this file.
   Law 4  Free keys. STATED (`FreeKeysRenameInvariant`). With free keys, renaming
          node keys by a renaming that keeps canonical key bytes equal exactly
          when they were equal (`KeyFaithful`) changes no per-dimension graph
-         digest.
+         digest, for graphs with fewer than 2^32 nodes.
   Law 5  Colour refinement. Refinement stops splitting within as many rounds as
          there are members (5a, STATED: `RefinementStabilizes`); a component's
          digest does not depend on the order its members are listed in (5b,
@@ -458,11 +458,11 @@ The law needs no `CollisionOn`. It concludes that digests are equal, which
 follows from the hashed bytes being equal, because hashing is a function. Only a
 law that goes from equal digests back to equal inputs needs the hash assumption.
 It needs no bound on the width of a value or a length either, for the same
-reason. One width does matter and is not among the hypotheses: node ids are
+reason. One width does matter and is required as a hypothesis: node ids are
 `u32` (`View.build`), so in a graph with 2^32 nodes or more two nodes share an
 id, which nodes do depends on the key order, and a renaming can change that
-order. No Rust value has that many nodes. Whether to add `g.nodes.length < 2^32`
-as a hypothesis is left open.
+order. No Rust value has that many nodes, so `g.nodes.length < 2 ^ 32` is part
+of the statement.
 
 The alternative not taken is to make `Name` carry its validity, which removes
 the two-keys-one-spelling case at the type level (see the section comment). -/
@@ -472,6 +472,7 @@ def FreeKeysRenameInvariant : Prop :=
     policy.keys = Keys.free →
     KeyFaithful ρ →
     g.graphKey = gk →
+    g.nodes.length < 2 ^ 32 →
     (Hash.digestGraph policy gk' (renameKeys ρ gk' g) dims).map (·.graph)
       = (Hash.digestGraph policy gk g dims).map (·.graph)
 
