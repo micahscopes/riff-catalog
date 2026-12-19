@@ -131,7 +131,7 @@ private def processComponent (policy : HashPolicy) (dimensions : List Dimension)
     (localDigs : Array DimDigests) (compOf : Array Nat) (members : Array UInt32)
     (internal : Array InternalEdge) (crossByComponent : Array InternalEdge)
     (crossByMember : Array (Array InternalEdge)) (acc : CondAccum)
-    : Except String CondAccum := do
+    : Hashing CondAccum := do
   let (perDim, component, tree) ←
     dimensions.foldlM (fun (st : PerDimColors × DimDigests × DimDigests) dimension => do
       let (perDim, component, tree) := st
@@ -160,7 +160,7 @@ private def processComponent (policy : HashPolicy) (dimensions : List Dimension)
 
 def condensedDigests (policy : HashPolicy) (v : IndexedGraph) (dimensions : List Dimension)
     (localDigs : Array DimDigests)
-    : Except String Condensed := do
+    : Hashing Condensed := do
   let components := stronglyConnectedComponents v.recursiveSucc
   let nComp := components.size
   let nNodes := v.len

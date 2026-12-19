@@ -27,7 +27,32 @@ import Riffcat.Schema
 import Riffcat.Policy
 import Riffcat.Hash.Blake3
 
+/-! ## Hashing computations
+
+The set of byte strings a computation hands to BLAKE3 is a property of the
+computation, and it has to be exactly the set the computation hashes. So the
+pipeline records it itself: every function that hashes runs in `Hashing`, a
+state monad over the list of byte strings given to BLAKE3 so far, and
+`Encode.hashLogged` is the one place the pipeline calls BLAKE3. The plain result
+the lockstep check and the laws use is the computation with the log dropped
+(`Hashing.result`), by definition. -/
+
 namespace Riffcat
+
+/-- A computation that hashes. It fails with a message, or returns a value; the
+state is the list of byte strings handed to BLAKE3 so far, in order. -/
+abbrev Hashing := StateT (Array ByteArray) (Except String)
+
+/-- The result of a hashing computation, with the log dropped. -/
+def Hashing.result {α : Type} (x : Hashing α) : Except String α := (x.run #[]).map (·.1)
+
+/-- The byte strings a hashing computation handed to BLAKE3, in order; empty when
+it fails. -/
+def Hashing.hashed {α : Type} (x : Hashing α) : List ByteArray :=
+  match x.run #[] with
+  | .ok (_, log) => log.toList
+  | .error _ => []
+
 namespace Encode
 
 def magic : String := "riffcat"
@@ -122,19 +147,22 @@ def recordBytes (policy : HashPolicy) (dimension : Dimension) (recordTag : Strin
     (writePayload : Builder → Builder) : Builder :=
   recordBytesIn policy dimension.asStr recordTag writePayload
 
+/-- The one place the pipeline calls BLAKE3: hash `bytes` and record them. -/
+def hashLogged (bytes : ByteArray) : Hashing Digest :=
+  fun log => .ok (⟨Blake3.hash bytes⟩, log.push bytes)
+
 /-- A record scoped to a named bin: a dimension's name, or `shape` for the bare
-skeleton (no facts at all). Mirrors `digest_record_in`. `check_supported` is the
-caller's responsibility (as in Rust, where `digest_record_in` calls it). -/
+skeleton (no facts at all). Mirrors `digest_record_in`, which calls
+`check_supported` and then hashes the bytes of `recordBytesIn`. -/
 def digestRecordIn (policy : HashPolicy) (bin : String) (recordTag : String)
-    (writePayload : Builder → Builder) : Except String Digest := do
+    (writePayload : Builder → Builder) : Hashing Digest := do
   policy.checkSupported
-  let bytes := recordBytesIn policy bin recordTag writePayload
-  return ⟨Blake3.hash bytes⟩
+  hashLogged (recordBytesIn policy bin recordTag writePayload)
 
 /-- A dimension-scoped digest record. Mirrors `digest_record`, which calls
 `digest_record_in` with the dimension's name. -/
 def digestRecord (policy : HashPolicy) (dimension : Dimension) (recordTag : String)
-    (writePayload : Builder → Builder) : Except String Digest :=
+    (writePayload : Builder → Builder) : Hashing Digest :=
   digestRecordIn policy dimension.asStr recordTag writePayload
 
 /-- The pre-hash byte sequence of a meta record: magic + schema version + tag +
@@ -150,6 +178,11 @@ def metaBytes (tag : String) (writePayload : Builder → Builder) : Builder :=
 def digestMeta (tag : String) (writePayload : Builder → Builder) : Digest :=
   ⟨Blake3.hash (metaBytes tag writePayload)⟩
 
+/-- A policy-independent meta record, hashed through `hashLogged` (the same bytes
+as `digestMeta`, recorded). -/
+def digestMetaLogged (tag : String) (writePayload : Builder → Builder) : Hashing Digest :=
+  hashLogged (metaBytes tag writePayload)
+
 /-- Hash an explicit byte buffer (mirrors `digest_bytes`). -/
 def digestBytes (bytes : ByteArray) : Digest := ⟨Blake3.hash bytes⟩
 
@@ -157,10 +190,23 @@ end Encode
 
 /-! ## policy_id (lives with the encoding, mirrors HashPolicy::policy_id) -/
 
+/-- The payload of the policy id record. -/
+def HashPolicy.policyPayload (p : HashPolicy) (b : Encode.Builder) : Encode.Builder :=
+  let b := Encode.pushU32 b p.schemaVersion
+  let b := Encode.pushStr b p.recipe.asStr
+  Encode.pushStr b p.keys.asStr
+
 def HashPolicy.policyId (p : HashPolicy) : Digest :=
-  Encode.digestMeta "riffcat.policy" fun b =>
-    let b := Encode.pushU32 b p.schemaVersion
-    let b := Encode.pushStr b p.recipe.asStr
-    Encode.pushStr b p.keys.asStr
+  Encode.digestMeta "riffcat.policy" p.policyPayload
+
+/-- The policy id as a hashing computation: the same record, recorded in the log.
+Its value is `p.policyId` (`HashPolicy.policyIdH_eq`). -/
+def HashPolicy.policyIdH (p : HashPolicy) : Hashing Digest :=
+  Encode.digestMetaLogged "riffcat.policy" p.policyPayload
+
+theorem HashPolicy.policyIdH_eq (p : HashPolicy) (log : Array ByteArray) :
+    p.policyIdH log
+      = .ok (p.policyId, log.push (Encode.metaBytes "riffcat.policy" p.policyPayload)) :=
+  rfl
 
 end Riffcat

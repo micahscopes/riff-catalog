@@ -116,6 +116,10 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 - Sorting gives the same result whatever order the input was in. (The hashing sorts before it hashes.)
 - If two tables of per-dimension hashes agree in every dimension of a facet, they agree in every dimension of a
   smaller facet. This is about the tables, not about addresses.
+- Equal combined addresses at a facet mean equal per-dimension hashes at that facet, or the two byte strings that
+  were hashed to make the two address digests are different and have one digest. The collision is stated about
+  those two byte strings only. (Over all byte strings a collision exists by counting, so a statement of that form
+  would say nothing.) The proof cancels the part of the address bytes that depends only on the facet and reads the rest back into the 32-byte digests it holds.
 - A fact can be read off a class of such tables exactly when it agrees on tables the facet treats as the same.
   This is the general property of a quotient and says nothing about the hash function.
 - A group's hash does not depend on the order its members are listed in.
@@ -138,9 +142,11 @@ cargo test -p riff-catalog-claims --test lean_support_vectors                # t
 - With free keys, renaming a graph's nodes changes no hash, for a renaming that keeps canonical keys apart exactly
   when they were apart. An example in the file shows why the weaker condition used before was not enough.
 - The colouring step inside the hash stops splitting groups within as many rounds as there are nodes.
-- Equal combined addresses at a facet mean equal per-dimension hashes at that facet, or a hash collision exists.
-- For two forests with ordered children under free keys, an exact address equal to the other's address means the
-  two are the same graph at the facet, or a hash collision exists. `lean/DETAILS.md` gives the definitions.
+- For two forests with ordered children under free keys, whose sizes and widths fit what the encoder writes, an
+  exact address equal to the other's address means the two are the same graph at the facet, or two different byte
+  strings among those hashed to compute the two addresses have one hash. The hashing functions record the byte
+  strings they hash (they run in a small state monad), so that set is exactly what the code hashes.
+  `lean/DETAILS.md` gives the definitions.
 
 The unproved ones are written as plain propositions. They assert nothing, so they cannot make anything else
 wrong.

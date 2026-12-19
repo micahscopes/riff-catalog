@@ -56,6 +56,14 @@ def facetId (f : Facet) : Digest :=
     f.dimensions.foldl (fun b d => pushStr b d.asStr)
       (pushU32 (pushDigest b f.policyId) (UInt32.ofNat f.dimensions.length))
 
+/-- The byte string `facetId` hashes: the same record, before the hash. -/
+def facetIdBytes (f : Facet) : ByteArray :=
+  metaBytes "riffcat.facet" fun b =>
+    f.dimensions.foldl (fun b d => pushStr b d.asStr)
+      (pushU32 (pushDigest b f.policyId) (UInt32.ofNat f.dimensions.length))
+
+theorem facetId_eq (f : Facet) : f.facetId = digestBytes f.facetIdBytes := rfl
+
 end Facet
 
 /-- The value an address is computed from. Mirrors `AddressValue`.
@@ -103,6 +111,22 @@ def addressDigest (a : FacetAddress) : Digest :=
       let b := pushDigest b a.facet.facetId
       pushDigest b digest
 
+/-- The byte string `addressDigest` hashes: the same record, before the hash. -/
+def addressBytes (a : FacetAddress) : ByteArray :=
+  match a.value with
+  | .combined digests =>
+    metaBytes "riffcat.facet_address" fun b =>
+      digests.foldl (fun b (dimension, digest) => pushDigest (pushStr b dimension.asStr) digest)
+        (pushDigest b a.facet.facetId)
+  | .joint digest =>
+    metaBytes "riffcat.facet_address.joint" fun b =>
+      let b := pushDigest b a.facet.facetId
+      pushDigest b digest
+
+theorem addressDigest_eq (a : FacetAddress) : a.addressDigest = digestBytes a.addressBytes := by
+  unfold addressDigest addressBytes
+  split <;> rfl
+
 end FacetAddress
 
 /-- The error text of `CatalogError::FacetNeedsJointPass`. -/
@@ -132,11 +156,16 @@ def Hash.GraphHashes.facetAddress (gh : Hash.GraphHashes) (facet : Facet)
 /-- The address of a graph at a facet: combined from the stored per-dimension
 digests where that is exact, otherwise from the joint pass. Mirrors the free
 function `facet_address`. -/
-def Hash.facetAddress (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
-    (facet : Facet) : Except String FacetAddress := do
+def Hash.facetAddressH (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
+    (facet : Facet) : Hashing FacetAddress := do
   if !(facet.policyId == gh.policyId) || !gh.needsJoint facet then
     return ← gh.facetAddress facet
   return FacetAddress.joint facet (← Hash.jointDigest policy g facet.dimensions)
+
+/-- `Hash.facetAddressH` with the log dropped. -/
+def Hash.facetAddress (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
+    (facet : Facet) : Except String FacetAddress :=
+  (Hash.facetAddressH policy g gh facet).result
 
 /-- A graph's address at a facet together with whether that address is exact.
 Mirrors `Address` in `reference.rs`.
@@ -170,8 +199,8 @@ def Hash.GraphHashes.facetExact (gh : Hash.GraphHashes) (facet : Facet) : Bool :
 /-- `Hash.facetAddress` with whether the address is exact. Where the facet needs the
 joint pass, the joint digest and whether its colouring is discrete come from the
 same `Hash.jointPass`. Mirrors `facet_address_with_exactness`. -/
-def Hash.facetAddressWithExactness (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
-    (facet : Facet) : Except String Address := do
+def Hash.facetAddressWithExactnessH (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
+    (facet : Facet) : Hashing Address := do
   if !(facet.policyId == gh.policyId) || !gh.needsJoint facet then
     return { address := ← gh.facetAddress facet, exact := gh.facetExact facet }
   let pass ← Hash.jointPass policy g facet.dimensions
@@ -180,12 +209,30 @@ def Hash.facetAddressWithExactness (policy : HashPolicy) (g : Graph) (gh : Hash.
   return { address := FacetAddress.joint facet pass.digest
            exact := gh.facetExactWithJoint facet jointDiscrete }
 
+/-- `Hash.facetAddressWithExactnessH` with the log dropped. -/
+def Hash.facetAddressWithExactness (policy : HashPolicy) (g : Graph) (gh : Hash.GraphHashes)
+    (facet : Facet) : Except String Address :=
+  (Hash.facetAddressWithExactnessH policy g gh facet).result
+
 /-- The address of a graph at a facet and whether it is exact, in one call: hashes
 every dimension, then `Hash.facetAddressWithExactness`. Mirrors
 `graph_address_with_exactness`. -/
+def Hash.graphAddressWithExactnessH (policy : HashPolicy) (g : Graph) (facet : Facet)
+    : Hashing Address := do
+  let gh ← Hash.digestGraphH policy g.graphKey g Dimension.all
+  Hash.facetAddressWithExactnessH policy g gh facet
+
+/-- `Hash.graphAddressWithExactnessH` with the log dropped. -/
 def Hash.graphAddressWithExactness (policy : HashPolicy) (g : Graph) (facet : Facet)
-    : Except String Address := do
-  let gh ← Hash.digestGraph policy g.graphKey g Dimension.all
-  Hash.facetAddressWithExactness policy g gh facet
+    : Except String Address :=
+  (Hash.graphAddressWithExactnessH policy g facet).result
+
+/-- Every byte string hashed to compute the address of `g` at `facet` and its
+digest: the pipeline log of `Hash.graphAddressWithExactnessH`, then the facet id's
+bytes, then the address's bytes. Empty when the computation fails. -/
+def Hash.graphAddressHashed (policy : HashPolicy) (g : Graph) (facet : Facet) : List ByteArray :=
+  match (Hash.graphAddressWithExactnessH policy g facet).run #[] with
+  | .ok (a, log) => log.toList ++ [facet.facetIdBytes, a.address.addressBytes]
+  | .error _ => []
 
 end Riffcat

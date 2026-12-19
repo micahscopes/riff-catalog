@@ -155,14 +155,30 @@ def mixedPairs (shapeColours : Array Digest) (colours : List (Dimension × Array
           mask) mask
     else mask) 0
 
-/-- Compute per-dimension digests for a graph under a policy and dimension set
-(canonical order). -/
-def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
-    (dimensions : List Dimension) : Except String GraphHashes := do
-  policy.checkSupported
+/-- The graph carries the requested graph key. -/
+def checkGraphKey (graphKey : GraphKey) (g : Graph) : Except String Unit := do
   unless g.graphKey == graphKey do
     .error (strCat ["graph key mismatch: requested ", hexOfBytes graphKey.canonicalKeyBytes,
       ", got ", hexOfBytes g.graphKey.canonicalKeyBytes])
+
+/-- `graph.full` for each of `dimensions`, in order: the digests, and the final colour
+of every node per dimension. The per-dimension step of `digestGraphH`. -/
+def graphDigestsAndColours (policy : HashPolicy) (g : Graph) (v : IndexedGraph)
+    (finalDigests : Array DimDigests) (dimensions : List Dimension)
+    : Hashing (DimDigests × List (Dimension × Array Digest)) :=
+  dimensions.foldlM (fun (st : DimDigests × List (Dimension × Array Digest)) dimension => do
+    let (graphDigests, colours) := st
+    let (dig, finalColours) ← graphDigestForDimension policy g v finalDigests dimension
+    return (graphDigests ++ [(dimension, dig)], colours ++ [(dimension, finalColours)]))
+    ([], [])
+
+/-- Compute per-dimension digests for a graph under a policy and dimension set
+(canonical order), as a hashing computation: the log holds every byte string handed
+to BLAKE3. `digestGraph` is the same computation with the log dropped. -/
+def digestGraphH (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
+    (dimensions : List Dimension) : Hashing GraphHashes := do
+  policy.checkSupported
+  checkGraphKey graphKey g
   g.validate
   let v := build g
   let n := v.len
@@ -173,12 +189,7 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
   let { nodes := finalDigests, components, componentEdges, componentOf } ←
     condensedDigests policy v dimensions localDigs
   -- graph.full per dimension
-  let (graphDigests, colours) ←
-    dimensions.foldlM (fun (st : DimDigests × List (Dimension × Array Digest)) dimension => do
-      let (graphDigests, colours) := st
-      let (dig, finalColours) ← graphDigestForDimension policy g v finalDigests dimension
-      return (graphDigests ++ [(dimension, dig)], colours ++ [(dimension, finalColours)]))
-      ([], [])
+  let (graphDigests, colours) ← graphDigestsAndColours policy g v finalDigests dimensions
   -- the bare shape, and which dimensions vary inside shape-equal groups
   let (shape, shapeColours) ← shapeDigest policy g v
   let mixed := mixedPairs shapeColours colours
@@ -195,8 +206,9 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
         tree := finalDigests[id]!
         component := some components[ci]!.digests
         componentIndex := ci })]) []
+  let policyId ← policy.policyIdH
   return {
-    policyId := policy.policyId
+    policyId := policyId
     nodes := nodes
     components := components
     componentEdges := componentEdges
@@ -206,6 +218,11 @@ def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
     shapeDiscrete := shapeDiscrete
     graphDiscrete := graphDiscrete
   }
+
+/-- The graph hashes, with the log dropped. -/
+def digestGraph (policy : HashPolicy) (graphKey : GraphKey) (g : Graph)
+    (dimensions : List Dimension) : Except String GraphHashes :=
+  (digestGraphH policy graphKey g dimensions).result
 
 /-- A joint digest and whether its colouring is discrete: whether the graph that
 keeps the facet's facts has a colour of its own for every node. Not hashed.
@@ -235,26 +252,26 @@ def jointGraph (g : Graph) (dimensions : List Dimension) : Graph :=
 /-- The joint pass: hash `jointGraph` in the Structure dimension, and report
 whether the colouring of that graph is discrete. Mirrors `joint_pass`. -/
 def jointPass (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
-    : Except String JointDigest := do
+    : Hashing JointDigest := do
   let joint := jointGraph g dimensions
-  let hashes ← digestGraph policy g.graphKey joint [Dimension.structure_]
+  let hashes ← digestGraphH policy g.graphKey joint [Dimension.structure_]
   match hashes.graph.get Dimension.structure_ with
   | some d =>
     return { digest := d
              discrete := hashes.graphDiscrete.any (fun e => decide (e = Dimension.structure_)) }
-  | none => .error "structure requested"
+  | none => throw "structure requested"
 
 /-- The joint digest of the graph that keeps `dimensions`' facts. Mirrors
 `joint_digest`. -/
 def jointDigest (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
-    : Except String Digest := do
+    : Hashing Digest := do
   return (← jointPass policy g dimensions).digest
 
 /-- The joint pass of every set of computed dimensions the mask flags, keyed by
 `dimensionsKey`, sorted by key (Rust `BTreeMap<String, JointDigest>` order). Empty
 for a graph with no flagged pair. Mirrors `joint_passes`. -/
-def jointPasses (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
-    : Except String (List (String × JointDigest)) := do
+def jointPassesH (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
+    : Hashing (List (String × JointDigest)) := do
   if decide (hashes.mixedPairs = 0) then
     return []
   let computed : Array Dimension := (hashes.graph.map (·.1)).toArray
@@ -272,11 +289,16 @@ def jointPasses (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
         return out) #[]
   return (sortArray (fun a b => bytesLt a.1.toUTF8 b.1.toUTF8) out).toList
 
+/-- The joint passes, with the log dropped. -/
+def jointPasses (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
+    : Except String (List (String × JointDigest)) :=
+  (jointPassesH policy g hashes).result
+
 /-- The joint digest of every set of computed dimensions the mask flags, keyed by
 `dimensionsKey`, sorted by key. Mirrors `joint_digests`. -/
 def jointDigests (policy : HashPolicy) (g : Graph) (hashes : GraphHashes)
-    : Except String (List (String × Digest)) := do
-  return (← jointPasses policy g hashes).map (fun (key, pass) => (key, pass.digest))
+    : Hashing (List (String × Digest)) := do
+  return (← jointPassesH policy g hashes).map (fun (key, pass) => (key, pass.digest))
 
 /-- The address of every node of `g` at the facet whose dimensions (canonical
 order) are `dimensions`: the digest of the fragment the node starts (the node,
@@ -289,20 +311,25 @@ For several dimensions the address is the `tree` digest, in Structure, of the
 nodes of `jointGraph g dimensions`, so it pairs the facts of different
 dimensions the way the graph does. For one dimension it is the node's `tree`
 digest at that dimension in `g`. An empty set of dimensions is an error. -/
-def nodeAddresses (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
-    : Except String (List (NodeKey × Digest)) := do
+def nodeAddressesH (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Hashing (List (NodeKey × Digest)) := do
   let (graph, dimension) : Graph × Dimension ← match dimensions with
-    | [] => .error "a facet must include at least one dimension"
+    | [] => throw "a facet must include at least one dimension"
     | d :: rest =>
       match rest with
       | [] => pure (g, d)
       | _ :: _ => pure (jointGraph g dimensions, Dimension.structure_)
-  let hashes ← digestGraph policy g.graphKey graph [dimension]
+  let hashes ← digestGraphH policy g.graphKey graph [dimension]
   let out ← hashes.nodes.foldlM (fun (out : Array (NodeKey × Digest)) (key, nh) =>
     match nh.tree.get dimension with
     | some d => pure (out.push (key, d))
-    | none => .error "dimension requested") #[]
+    | none => throw "dimension requested") #[]
   return out.toList
+
+/-- The node addresses, with the log dropped. -/
+def nodeAddresses (policy : HashPolicy) (g : Graph) (dimensions : List Dimension)
+    : Except String (List (NodeKey × Digest)) :=
+  (nodeAddressesH policy g dimensions).result
 
 end Hash
 end Riffcat

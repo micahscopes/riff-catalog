@@ -24,7 +24,7 @@ private def fieldLt (a b : Field) : Bool :=
 
 /-- One node's `node.local` digest for a single dimension. -/
 def localNodeDigest (policy : HashPolicy) (node : Node) (dimension : Dimension)
-    : Except String Digest :=
+    : Hashing Digest :=
   digestRecord policy dimension "node.local" fun b =>
     let b := if decide (policy.keys = Keys.bound) then pushNodeKey b node.key else b
     let b := if decide (dimension = Dimension.structure_) then pushStr b node.kind.asStr else b
@@ -37,7 +37,7 @@ def localNodeDigest (policy : HashPolicy) (node : Node) (dimension : Dimension)
 association list keyed by dimension (in `dimensions` order, which is the
 canonical `Dimension` order). -/
 def localNodeDigests (policy : HashPolicy) (node : Node) (dimensions : List Dimension)
-    : Except String (List (Dimension × Digest)) :=
+    : Hashing (List (Dimension × Digest)) :=
   dimensions.mapM (fun d => do
     let dig ← localNodeDigest policy node d
     return (d, dig))

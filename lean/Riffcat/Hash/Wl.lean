@@ -63,7 +63,7 @@ private def edgeRecord (edge : InternalEdge) (neighborColor : Digest) : ByteArra
 plus sorted out/in edge records. -/
 private def refineRound (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (color : ColorMap)
-    : Except String ColorMap :=
+    : Hashing ColorMap :=
   members.foldlM (fun (next : ColorMap) member => do
     let outRecords : List ByteArray :=
       (internal.filter (fun edge => decide (edge.src = member))).toList.map
@@ -80,26 +80,24 @@ private def refineRound (policy : HashPolicy) (dimension : Dimension)
 /-- Refine colors to a fixpoint (round cap |members|). -/
 def refine (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (init : ColorMap)
-    : Except String ColorMap :=
-  let rec loop (color : ColorMap) (classes : Nat) (fuel : Nat) : Except String ColorMap :=
+    : Hashing ColorMap :=
+  let rec loop (color : ColorMap) (classes : Nat) (fuel : Nat) : Hashing ColorMap :=
     match fuel with
-    | 0 => .ok color
-    | fuel + 1 =>
-      match refineRound policy dimension members internal color with
-      | .error e => .error e
-      | .ok next =>
-        let nextClasses := distinctCount next
-        if nextClasses == classes then
-          .ok next
-        else
-          loop next nextClasses fuel
+    | 0 => pure color
+    | fuel + 1 => do
+      let next ← refineRound policy dimension members internal color
+      let nextClasses := distinctCount next
+      if nextClasses == classes then
+        pure next
+      else
+        loop next nextClasses fuel
   loop init (distinctCount init) members.size
 
 /-- Digest of one component: member count, the sorted multiset of final colors
 (duplicates kept), and the byte-sorted quotient edge multiset over colors. -/
 def componentDigest (policy : HashPolicy) (dimension : Dimension)
     (members : Array UInt32) (internal : Array InternalEdge) (color : ColorMap)
-    : Except String Digest :=
+    : Hashing Digest :=
   let colors := sortArray (fun a b => bytesLt a.bytes b.bytes)
     (amap (fun m => color.get m) members)
   digestRecord policy dimension "wl.component" fun b =>

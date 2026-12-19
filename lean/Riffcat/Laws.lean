@@ -11,9 +11,10 @@ needs it must take it as a hypothesis. There are no axioms in this file.
          the record, field and node lists the encoder sorts.
   Law 2  Facets refine. PROVED for per-dimension digest maps
          (`facet_refinement`): maps equal on a set of dimensions are equal on
-         every subset. The form about addresses is STATED
-         (`FacetAddressRefines`): equal combined addresses at a facet give equal
-         per-dimension graph digests there, unless the hash collides.
+         every subset. PROVED for addresses (`facet_address_refines`): equal
+         combined addresses at a facet give equal per-dimension graph digests
+         there, unless the two byte strings hashed for the two address digests
+         collide (`CollisionOn` a set of two byte strings).
   Law 3  Transport. PROVED, both directions, for per-dimension digest maps. A
          function on maps factors through the quotient by "agree on a set of
          dimensions" exactly when it respects that relation. Says nothing about
@@ -32,15 +33,19 @@ needs it must take it as a hypothesis. There are no axioms in this file.
          than 2^64 bytes.
 
   Law 7  Ordered forests. STATED (`OrderedForestAddressInjective`). An exact
-         address of a graph whose nodes form an ordered forest determines the
-         graph at the facet, up to renaming of node keys, unless the hash
-         collides. This is the statement a wrong acceptance would have to
+         address of a graph whose nodes form an ordered forest, with every
+         width the encoder writes in range (`FitsWidths`), determines the
+         graph at the facet, up to renaming of node keys, unless two different
+         byte strings that the computation of the two addresses hashed have
+         one digest. This is the statement a wrong acceptance would have to
          break.
 
 `CollisionFreeOn` is the hash assumption, as a property of a set of inputs. It
 is false of the set of all byte strings for any hash of fixed size, so it is
-never assumed globally. `HashCollision` is the same assumption in the form the
-stated laws use: the conclusion holds, or a collision exists.
+never assumed globally. `CollisionOn` is the same assumption in the form the
+stated laws use: the conclusion holds, or two different byte strings in a
+named finite set have one digest. The set is what the computation hands to
+BLAKE3, which the pipeline records itself (`Hashing`, `Hash.graphAddressHashed`).
 -/
 
 import Riffcat.Schema
@@ -52,6 +57,7 @@ import Riffcat.SetRoot
 import Riffcat.Laws.Sorting
 import Riffcat.Laws.Bytes
 import Riffcat.Laws.Encoding
+import Riffcat.Laws.Hashing
 
 namespace Riffcat
 namespace Laws
@@ -136,15 +142,49 @@ theorem determinism_nodes
     ##############################################################
 
 A stated law about addresses cannot assume the hash never collides: over all
-byte strings that is false for any hash of fixed size, and the set of byte
-strings the engine hashes for a graph has no definition yet. So the laws that
-talk about addresses say "the conclusion holds, or a collision exists". A
-collision is two different byte strings with one digest. -/
+byte strings that is false for any hash of fixed size, and for the same reason a
+collision among all byte strings exists by counting (the digest has 32 bytes), so
+"or a collision exists" over all byte strings would hold of every statement and say
+nothing. The laws that talk about addresses therefore say "the conclusion holds, or
+two different byte strings in this finite set have one digest", and the set is the
+byte strings the computation actually hands to BLAKE3. That set is not described
+separately: the pipeline runs in the `Hashing` monad, which records every byte
+string at the one place it calls BLAKE3, and `Hash.graphAddressHashed` is that
+record for the address of a graph at a facet. -/
 
-/-- Two different byte strings have the same digest. -/
-def HashCollision : Prop :=
-  ∃ a b : ByteArray, a.data ≠ b.data ∧
+/-- Two different byte strings in `inputs` have the same digest. -/
+def CollisionOn (inputs : ByteArray → Prop) : Prop :=
+  ∃ a b : ByteArray, inputs a ∧ inputs b ∧ a.data ≠ b.data ∧
     (Encode.digestBytes a).bytes = (Encode.digestBytes b).bytes
+
+/-- A collision in a smaller set is a collision in a larger one. -/
+theorem collisionOn_mono {S T : ByteArray → Prop} (h : ∀ x, S x → T x) :
+    CollisionOn S → CollisionOn T
+  | ⟨a, b, ha, hb, hne, heq⟩ => ⟨a, b, h a ha, h b hb, hne, heq⟩
+
+/-- For a set of two byte strings, a collision is exactly that the two strings differ
+and have one digest. So such a disjunct names its two byte strings and says
+nothing else. -/
+theorem collisionOn_pair_iff (p q : ByteArray) :
+    CollisionOn (fun x => x = p ∨ x = q) ↔
+      p.data ≠ q.data ∧ (Encode.digestBytes p).bytes = (Encode.digestBytes q).bytes := by
+  constructor
+  · rintro ⟨a, b, ha, hb, hne, heq⟩
+    rcases ha with rfl | rfl <;> rcases hb with rfl | rfl
+    · exact absurd rfl hne
+    · exact ⟨hne, heq⟩
+    · exact ⟨Ne.symm hne, heq.symm⟩
+    · exact absurd rfl hne
+  · rintro ⟨hne, heq⟩
+    exact ⟨p, q, Or.inl rfl, Or.inr rfl, hne, heq⟩
+
+/-- A set of one byte string has no collision. A law whose set is the same byte string
+twice, as when a graph is compared with itself, does not get its conclusion from a
+collision. Neither this nor `collisionOn_pair_iff` can be had by counting: counting
+needs more than 2^256 inputs. -/
+theorem not_collisionOn_pair_self (p : ByteArray) :
+    ¬ CollisionOn (fun x => x = p ∨ x = p) :=
+  fun h => ((collisionOn_pair_iff p p).1 h).1 rfl
 
 /-! ##############################################################
     ## Law 2: facet refinement, on digest maps
@@ -161,8 +201,8 @@ The connection to addresses is as follows. A combined facet address over `D`
 commits the per-dimension graph digests for the dimensions in `D`, in the
 canonical order of `facet.dimensions` (`Hash.GraphHashes.facetAddress`, then
 `FacetAddress.addressDigest`). The theorems below do not mention that function
-or the hash. The address-level form is `FacetAddressRefines`, stated and not
-proved. -/
+or the hash. The address-level form is `facet_address_refines`, proved below
+from the bytes the address digest is computed from. -/
 
 open Hash (DimDigests)
 
@@ -195,19 +235,59 @@ theorem facet_refinement_projection
   intro d hd
   rw [facet_refinement hsub h d hd]
 
-/-- LAW 2, at the level of addresses (STATED, not proved). Hash two graphs under
-one policy, with every dimension. At a facet `F`, combine each graph's
-per-dimension graph digests into a combined address with
-`Hash.GraphHashes.facetAddress` (this refuses a facet that needs a joint pass, so
-neither graph takes a joint pass here). If the two address digests
-(`FacetAddress.addressDigest`) are equal, then the per-dimension graph digests
-agree on every dimension of `F`, or two different byte strings have the same
-digest.
+/-- LAW 2, at the level of addresses (PROVED). Hash two graphs under one policy,
+with every dimension. At a facet `F`, combine each graph's per-dimension graph
+digests into a combined address with `Hash.GraphHashes.facetAddress` (this refuses
+a facet that needs a joint pass, so neither graph takes a joint pass here). If the
+two address digests (`FacetAddress.addressDigest`) are equal, then the
+per-dimension graph digests agree on every dimension of `F`, or the two byte
+strings hashed for the two address digests (`FacetAddress.addressBytes`) are
+different and have one digest.
 
-A proof needs that the bytes hashed for a combined address determine the facet
-identifier and the list of (dimension, digest) pairs, which are all of fixed
-width or length-prefixed, so equal bytes give equal lists; and that unequal
-bytes with equal digests are a `HashCollision`. -/
+The scope of the collision is those two byte strings. The bytes of the facet id,
+which is also hashed, are not in it: both addresses are at one facet, so the facet
+id is one value on both sides and nothing is inferred from its digest.
+
+The proof reads the address bytes as a prefix that depends on the facet alone,
+followed by each dimension's name and 32-byte digest in the facet's order
+(`addressBytes_combined`). Equal bytes give equal entries (`entries_cancel`, which
+needs no bound on the names because they are the same on both sides, and the
+widths of the digests, `digestGraph_widths`). Unequal bytes with equal digests are
+the collision. -/
+theorem facet_address_refines
+    (policy : HashPolicy) (g₁ g₂ : Graph) (gh₁ gh₂ : Hash.GraphHashes)
+    (facet : Facet) (a₁ a₂ : FacetAddress)
+    (h₁ : Hash.digestGraph policy g₁.graphKey g₁ Dimension.all = .ok gh₁)
+    (h₂ : Hash.digestGraph policy g₂.graphKey g₂ Dimension.all = .ok gh₂)
+    (ha₁ : gh₁.facetAddress facet = .ok a₁) (ha₂ : gh₂.facetAddress facet = .ok a₂)
+    (heq : a₁.addressDigest.bytes = a₂.addressDigest.bytes) :
+    EqAtFacet facet.dimensions gh₁.graph gh₂.graph ∨
+      CollisionOn (fun b => b = a₁.addressBytes ∨ b = a₂.addressBytes) := by
+  have w₁ := digestGraph_widths h₁
+  have w₂ := digestGraph_widths h₂
+  obtain ⟨ds₁, e₁, m₁, g₁'⟩ := facetAddress_spec ha₁
+  obtain ⟨ds₂, e₂, m₂, g₂'⟩ := facetAddress_spec ha₂
+  rcases Decidable.em (a₁.addressBytes.data = a₂.addressBytes.data) with hb | hb
+  · left
+    subst e₁ e₂
+    have hl := congrArg Array.toList hb
+    rw [addressBytes_combined, addressBytes_combined] at hl
+    have hent := List.append_cancel_left hl
+    have hds : ds₁ = ds₂ :=
+      entries_cancel ds₁ ds₂ (m₁.trans m₂.symm)
+        (fun e he => w₁ e.1 e.2 (g₁' e he)) (fun e he => w₂ e.1 e.2 (g₂' e he)) hent
+    subst hds
+    intro d hd
+    rw [← m₁] at hd
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hd
+    rw [g₁' e he, g₂' e he]
+  · right
+    refine ⟨a₁.addressBytes, a₂.addressBytes, Or.inl rfl, Or.inr rfl, hb, ?_⟩
+    rw [FacetAddress.addressDigest_eq, FacetAddress.addressDigest_eq] at heq
+    exact heq
+
+/-- LAW 2, at the level of addresses, for every pair of graphs at once: the same
+statement as `facet_address_refines`, in `∀` form. -/
 def FacetAddressRefines : Prop :=
   ∀ (policy : HashPolicy) (g₁ g₂ : Graph) (gh₁ gh₂ : Hash.GraphHashes)
     (facet : Facet) (a₁ a₂ : FacetAddress),
@@ -216,7 +296,12 @@ def FacetAddressRefines : Prop :=
     gh₁.facetAddress facet = .ok a₁ →
     gh₂.facetAddress facet = .ok a₂ →
     a₁.addressDigest.bytes = a₂.addressDigest.bytes →
-    EqAtFacet facet.dimensions gh₁.graph gh₂.graph ∨ HashCollision
+    EqAtFacet facet.dimensions gh₁.graph gh₂.graph ∨
+      CollisionOn (fun b => b = a₁.addressBytes ∨ b = a₂.addressBytes)
+
+theorem facetAddressRefines : FacetAddressRefines :=
+  fun policy g₁ g₂ gh₁ gh₂ facet a₁ a₂ h₁ h₂ ha₁ ha₂ heq =>
+    facet_address_refines policy g₁ g₂ gh₁ gh₂ facet a₁ a₂ h₁ h₂ ha₁ ha₂ heq
 
 /-! ##############################################################
     ## Law 3: transport, as the universal property of a quotient
@@ -369,6 +454,16 @@ A proof needs (i) that no key is written into a payload when `keys = free`,
 through `local`, the fold and the graph digest, and (ii) that a faithful
 renaming permutes the sorted-by-key node order, which Law 1 absorbs.
 
+The law needs no `CollisionOn`. It concludes that digests are equal, which
+follows from the hashed bytes being equal, because hashing is a function. Only a
+law that goes from equal digests back to equal inputs needs the hash assumption.
+It needs no bound on the width of a value or a length either, for the same
+reason. One width does matter and is not among the hypotheses: node ids are
+`u32` (`View.build`), so in a graph with 2^32 nodes or more two nodes share an
+id, which nodes do depends on the key order, and a renaming can change that
+order. No Rust value has that many nodes. Whether to add `g.nodes.length < 2^32`
+as a hypothesis is left open.
+
 The alternative not taken is to make `Name` carry its validity, which removes
 the two-keys-one-spelling case at the type level (see the section comment). -/
 def FreeKeysRenameInvariant : Prop :=
@@ -508,7 +603,8 @@ theorem colorLt_trich (a b : Digest) :
 
 /-- LAW 5b (PROVED, as equality of results): permuting the members of a component
 does not change `componentDigest`, whatever the policy, dimension, internal edges
-and colour map. The result is the same `Except String Digest`. -/
+and colour map. The result is the same `Hashing Digest`, so the result and the byte
+strings hashed are the same. -/
 theorem component_digest_eq
     (policy : HashPolicy) (dimension : Dimension)
     (members₁ members₂ : Array UInt32) (internal : Array Hash.InternalEdge)
@@ -657,8 +753,9 @@ theorem header_separates_strings
     ##############################################################
 
 A wrong acceptance needs two different graphs with one exact address. This law
-says that cannot happen for a graph whose nodes form an ordered forest, unless
-the hash collides. It is stated, not proved.
+says that cannot happen for a graph whose nodes form an ordered forest, unless two different
+byte strings that the two address computations hash have one digest. It is stated,
+not proved.
 
 An ordered forest is a graph that is a set of ordered trees: valid, with only
 child edges, each node under at most one parent, siblings told apart by
@@ -772,27 +869,85 @@ def SameAtFacet (dims : List Dimension) (g₁ g₂ : Graph) : Prop :=
     NodesAgreeAt dims ρ g₁ g₂ ∧
     ChildEdgesCorrespond ρ g₁ g₂
 
-/-- LAW 7 (stated, not proved): if two ordered forests are hashed with free keys
-at one facet, the first with an exact address, and the two address digests are
-equal, then the graphs are the same at the facet, or two different byte strings
-have the same digest.
+/-- A value the encoder writes without loss. Text and bytes are written with their
+length as eight bytes (`pushLenBytes`, `pushValue`), so they must be shorter than
+2^64; an `i64` is written reduced modulo 2^64 (`pushI64`), so it must be in the
+range of `i64`. Booleans and `u64` are written whole. -/
+def ValueFits : Value → Prop
+  | .text s => s.utf8ByteSize < 2 ^ 64
+  | .bool _ => True
+  | .u64 _ => True
+  | .i64 n => -(2 ^ 63) ≤ n ∧ n < 2 ^ 63
+  | .bytes b => b.size < 2 ^ 64
+
+/-- Every width the encoder writes for the graph is in range, so that equal bytes
+mean equal content. Each clause guards one truncation:
+
+  - `i64` values are in the range of `i64` and every text and bytes value is
+    shorter than 2^64 bytes (`ValueFits`);
+  - node kinds, child labels and edge labels are shorter than 2^64 bytes (written
+    with an eight-byte length);
+  - field names are shorter than 2^64 - 32 bytes: the joint pass writes a field
+    name behind a `<dimension>/` prefix, at most 32 bytes long;
+  - the canonical bytes of every node key are shorter than 2^64 bytes;
+  - the number of nodes, the number of fields of every node, and the number of
+    child and other edges together are below 2^32 (counts are written as `u32`,
+    and node ids are `u32`).
+
+The node key clause matters only with bound keys, and the edge label clause and
+the edge count only for a graph with edges besides child edges. Law 7 has free
+keys and no such edges; the clauses are kept so that the definition says the same
+thing for every graph.
+
+This mirrors the bound in `header_separates`. Without it `SameAtFacet` is not a
+consequence of equal bytes: two fields holding `0` and `2^64` as `i64` are written
+alike (`pushValue_i64_wraps`) and are not the same at a facet. No value held in
+Rust can break the bounds. -/
+def FitsWidths (g : Graph) : Prop :=
+  g.nodes.length < 2 ^ 32 ∧
+  g.children.length + g.edges.length < 2 ^ 32 ∧
+  (∀ n ∈ g.nodes, n.kind.asStr.utf8ByteSize < 2 ^ 64 ∧
+    n.key.canonicalKeyBytes.size < 2 ^ 64 ∧
+    n.fields.length < 2 ^ 32 ∧
+    ∀ f ∈ n.fields, f.name.asStr.utf8ByteSize + 32 < 2 ^ 64 ∧ ValueFits f.value) ∧
+  (∀ c ∈ g.children, c.label.asStr.utf8ByteSize < 2 ^ 64) ∧
+  (∀ e ∈ g.edges, e.label.asStr.utf8ByteSize < 2 ^ 64)
+
+/-- Why `FitsWidths` asks for the range of `i64`: the values `0` and `2^64` are
+written as the same eight bytes. -/
+theorem pushValue_i64_wraps :
+    (Encode.pushValue Encode.empty (.i64 0)).data
+      = (Encode.pushValue Encode.empty (.i64 (2 ^ 64))).data := by
+  have e : ((2 : Int) ^ 64) % Int.ofNat (2 ^ 64) = 0 := by decide
+  simp only [Encode.pushValue, Encode.pushI64, e]
+  rfl
+
+/-- LAW 7 (stated, not proved): if two ordered forests whose widths fit are hashed
+with free keys at one facet, the first with an exact address, and the two address
+digests are equal, then the graphs are the same at the facet, or two different byte
+strings among those hashed to compute the two addresses (`Hash.graphAddressHashed`
+for each graph) have one digest.
 
 A proof needs (i) that for an ordered forest the colouring of the bare shape is
 discrete or its classes are exactly the isomorphism classes of ordered trees
 (siblings are told apart by `(label, ordinal)`, so refinement separates them),
 (ii) that the exact flag is set only then, (iii) that equal bytes hashed for the
 two addresses give equal facets, per-dimension digests or joint digest, and
-(iv) that unequal bytes with equal digests are a `HashCollision`. The general
-proof is deferred. -/
+(iv) that unequal bytes with equal digests are a collision in the scope. The
+general proof is deferred. -/
 def OrderedForestAddressInjective : Prop :=
   ∀ (policy : HashPolicy) (facet : Facet) (g₁ g₂ : Graph) (a₁ a₂ : Address),
     policy.keys = Keys.free →
     OrderedForest g₁ → OrderedForest g₂ →
+    FitsWidths g₁ → FitsWidths g₂ →
     Hash.graphAddressWithExactness policy g₁ facet = .ok a₁ →
     Hash.graphAddressWithExactness policy g₂ facet = .ok a₂ →
     a₁.exact = true →
     a₁.address.addressDigest.bytes = a₂.address.addressDigest.bytes →
-    SameAtFacet facet.dimensions g₁ g₂ ∨ HashCollision
+    SameAtFacet facet.dimensions g₁ g₂ ∨
+      CollisionOn (fun b =>
+        b ∈ Hash.graphAddressHashed policy g₁ facet ∨
+          b ∈ Hash.graphAddressHashed policy g₂ facet)
 
 /-- Sanity: every graph is the same as itself at every facet, by the identity
 renaming. -/

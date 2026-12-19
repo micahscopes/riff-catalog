@@ -42,7 +42,7 @@ namespace Hash
 open Encode View
 
 /-- One skeleton edge in id space. -/
-private structure SkeletonEdge where
+structure SkeletonEdge where
   role : String
   label : String
   ordinal : UInt32
@@ -80,7 +80,7 @@ def isDiscrete (colours : Array Digest) : Bool :=
 /-- One recoloring round of the skeleton: every node takes in the colours of
 its neighbours along `edges`, in both directions. -/
 private def refineRound (policy : HashPolicy) (bin : String)
-    (edges : Array SkeletonEdge) (colours : Array Digest) : Except String (Array Digest) :=
+    (edges : Array SkeletonEdge) (colours : Array Digest) : Hashing (Array Digest) :=
   (List.range colours.size).foldlM (fun (next : Array Digest) id => do
     let outRecords : List ByteArray :=
       (edges.toList.filter (fun e => e.src == id)).map (fun e => edgeRecord e colours[e.dst]!)
@@ -96,22 +96,20 @@ private def refineRound (policy : HashPolicy) (bin : String)
 /-- Rounds of `refineRound`, at most `fuel` of them, stopping after the first
 round that leaves the number of colour classes as it was. -/
 private def refineColours (policy : HashPolicy) (bin : String)
-    (edges : Array SkeletonEdge) : Nat → Array Digest → Nat → Except String (Array Digest)
-  | 0, colours, _ => .ok colours
-  | fuel + 1, colours, classes =>
-    match refineRound policy bin edges colours with
-    | .error e => .error e
-    | .ok next =>
-      let nextClasses := classCount next
-      if nextClasses == classes then .ok next
-      else refineColours policy bin edges fuel next nextClasses
+    (edges : Array SkeletonEdge) : Nat → Array Digest → Nat → Hashing (Array Digest)
+  | 0, colours, _ => pure colours
+  | fuel + 1, colours, classes => do
+    let next ← refineRound policy bin edges colours
+    let nextClasses := classCount next
+    if nextClasses == classes then pure next
+    else refineColours policy bin edges fuel next nextClasses
 
 /-- Refine colours to a fixpoint over the skeleton edges, both directions, then
 hash the bag of colours and the edges written with colours. Returns the graph
 digest and the final colour of every node. Mirrors `refine_and_digest`. -/
-private def refineAndDigest (policy : HashPolicy) (bin : String)
+def refineAndDigest (policy : HashPolicy) (bin : String)
     (edges : Array SkeletonEdge) (initial : Array Digest)
-    : Except String (Digest × Array Digest) := do
+    : Hashing (Digest × Array Digest) := do
   let colours ← refineColours policy bin edges initial.size initial (classCount initial)
   let sorted := sortArray (fun a b => bytesLt a.bytes b.bytes) colours
   let edgeRecords : List ByteArray :=
@@ -126,7 +124,7 @@ private def refineAndDigest (policy : HashPolicy) (bin : String)
 `graph_digest_for_dimension`. -/
 def graphDigestForDimension (policy : HashPolicy) (g : Graph) (v : IndexedGraph)
     (finalDigests : Array DimDigests) (dimension : Dimension)
-    : Except String (Digest × Array Digest) :=
+    : Hashing (Digest × Array Digest) :=
   let colours : Array Digest :=
     ((List.range v.len).map (fun id => (finalDigests[id]!).getD dimension)).toArray
   refineAndDigest policy dimension.asStr (skeletonEdges g v) colours
@@ -136,7 +134,7 @@ skeleton (and keys, with bound keys). Its digest names the coarsest atom, "same
 shape, nothing else"; its colours tell which nodes the skeleton alone cannot tell
 apart. Mirrors `shape_digest`. -/
 def shapeDigest (policy : HashPolicy) (g : Graph) (v : IndexedGraph)
-    : Except String (Digest × Array Digest) := do
+    : Hashing (Digest × Array Digest) := do
   let colours ← (List.range v.len).foldlM (fun (colours : Array Digest) id => do
     let d ← digestRecordIn policy "shape" "shape.init" fun b =>
       if decide (policy.keys = Keys.bound) then pushNodeKey b (v.key id) else b
