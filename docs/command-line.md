@@ -35,6 +35,7 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `check` | checks unit files against their declaration; stores nothing |
 | `add` | stores unit files under a world; adding a file again replaces what it stored before |
 | `bucket` | groups units that have the same address at a facet |
+| `addresses` | prints each stored row's full 64-hex address at a facet and whether that address is exact, one line per row |
 | `overlap` | lists the addresses two selections share |
 | `diff` | compares two selections dimension by dimension, pairing units by their exact names; with `--nodes`, lists the nodes that differ, or with `--json` prints them as one object |
 | `root` | one hash for everything stored, whatever the order it was added in |
@@ -45,6 +46,14 @@ riffcat-core bucket --unit calc-expr --facet names-blind               # group w
 | `link add`, `link list` | records and lists directed links between subjects (stored rows, files, fragments), and can store a file as the right end; see [claims](claims.md#naming-a-subject-on-the-command-line) |
 | `support` | what the attestations about one subject say about a property, which of them count and why the others do not |
 | `path` | the chains of links that fit a pattern of relations from one subject, how well each is supported, and the diamonds they close; infers no link; see [claims](claims.md#paths-and-diamonds) |
+
+`addresses --unit <unit> [--mode shape|identity] [--facet <facet>] [--name <name>]` prints one line per stored row of the
+unit, sorted by name and then batch. The columns are `address` (the full 64-hex digest of the row's address at the facet,
+where `bucket` prints the first 16 characters), `exact` (`yes` when equal addresses at this facet mean the same graph,
+`no` when the row does not claim that), `artifact` (the batch the row was stored in) and `name`. `--mode` defaults to
+`shape` and `--facet` to `all`; `--name` keeps only the rows with exactly that name. With `--json` the output is an array
+of objects with the fields `address`, `exact` (a JSON boolean), `artifact` and `name`. Each row keeps its own address:
+claims are not applied and no row is gated out.
 
 Everything is stored as JSON-lines files in one directory (`--corpus`, default `./corpus`). `diff --nodes` also keeps
 the digests it computes in `node-digests/` there, so that a repeated comparison hashes nothing; the directory can be

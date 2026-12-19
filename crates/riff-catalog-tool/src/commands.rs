@@ -87,6 +87,22 @@ pub enum CoreCommand {
         #[arg(long, default_value_t = 25)]
         top: usize,
     },
+    /// Print each stored row's full address digest at a facet, and whether
+    /// that address is exact.
+    Addresses {
+        /// The population to list, e.g. `yul-fn`.
+        #[arg(long)]
+        unit: String,
+        /// identity | shape
+        #[arg(long, default_value = "shape")]
+        mode: String,
+        /// all | names-blind | structure | structure+constants | ...
+        #[arg(long, default_value = "all")]
+        facet: String,
+        /// Only the rows with exactly this unit name.
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Structural-twin report between two selections.
     Overlap {
         left: String,
@@ -621,6 +637,9 @@ pub fn run_with_pairing(
         }
         CoreCommand::Bucket { query, min_size, top } => {
             queries::bucket(corpus, &query.into_query_args(), min_size, top, json)
+        }
+        CoreCommand::Addresses { unit, mode, facet, name } => {
+            queries::addresses(corpus, &unit, &mode, &facet, name.as_deref(), json)
         }
         CoreCommand::Overlap { left, right, query } => {
             queries::overlap(corpus, &query.into_query_args(), &left, &right, json)

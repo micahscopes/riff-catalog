@@ -194,6 +194,63 @@ pub fn bucket(
     Ok(())
 }
 
+/// One line per stored row of `unit` in `mode`: the full digest of the row's
+/// address at `facet`, whether that address is exact (see
+/// [`facet_exact_of`]), the batch the row came from and the unit name. Rows
+/// are sorted by name, then batch. `name` keeps only the rows with exactly
+/// that name. Unlike [`bucket`], each row keeps its own address: no claims are
+/// applied, no row is gated out, and nothing is cut by size.
+pub fn addresses(
+    corpus: &Corpus,
+    unit: &str,
+    mode: &str,
+    facet: &str,
+    name: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let rows = corpus.digest_rows(unit, mode)?;
+    if rows.is_empty() {
+        bail!("no digest rows for unit `{unit}` mode `{mode}`; ingest something first");
+    }
+    let dimensions = parse_facet_dimensions(facet)?;
+    let mut rows: Vec<&DigestRow> = rows
+        .iter()
+        .filter(|row| name.is_none_or(|name| row.name == name))
+        .collect();
+    if rows.is_empty() {
+        bail!(
+            "no digest rows for unit `{unit}` mode `{mode}` named `{}`",
+            name.unwrap_or_default()
+        );
+    }
+    rows.sort_by(|a, b| (&a.name, &a.artifact_id).cmp(&(&b.name, &b.artifact_id)));
+
+    let mut table = Table::new(&["address", "exact", "artifact", "name"]);
+    let mut objects = Vec::new();
+    for row in rows {
+        let address = facet_address_of(row, &dimensions)?.address_digest().to_hex();
+        let exact = facet_exact_of(row, &dimensions)?;
+        objects.push(serde_json::json!({
+            "address": address,
+            "exact": exact,
+            "artifact": row.artifact_id,
+            "name": row.name,
+        }));
+        table.row(vec![
+            address,
+            if exact { "yes" } else { "no" }.to_string(),
+            row.artifact_id.clone(),
+            row.name.clone(),
+        ]);
+    }
+    if json {
+        println!("{}", serde_json::Value::Array(objects));
+    } else {
+        table.print();
+    }
+    Ok(())
+}
+
 /// What the querier is willing to rely on: the `--assume` roots, `--domains`,
 /// `--basis` and `--allow-inexact-proof`. Nothing is accepted by default beyond
 /// unconditional records about every input, with a proof counted only for an

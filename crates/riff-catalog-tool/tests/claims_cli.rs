@@ -8,8 +8,9 @@ use riff_catalog_claims::{
     Scope, Subject, Verdict, Witness,
 };
 use riff_catalog_core::{
-    Digest, Dimension, EdgeRole, EntityKey, Graph, GraphKey, Name, NodeKey, RecipeDecl,
-    Status, Unit, blake3_content_digest, write_units,
+    Digest, Dimension, EdgeRole, EntityKey, Facet, Graph, GraphKey, HashPolicy, Keys, Name,
+    NodeKey, RecipeDecl, Status, Unit, blake3_content_digest, graph_address_with_exactness,
+    write_units,
 };
 use riff_catalog_tool::corpus::{Corpus, Record};
 use riff_catalog_tool::facet::{facet_address_of, facet_for_row};
@@ -979,6 +980,103 @@ fn exactness_rows_sharing_an_address_must_all_claim_it() {
         "{kept}"
     );
     assert!(!kept.contains("inexact"), "{kept}");
+}
+
+/// `addresses` prints each row's own full address and exactness bit. The
+/// expectation is computed here from the graph with `riff_catalog_core`, under
+/// the policy ingest uses for mode `shape` (the recipe and free keys), not read
+/// back from the corpus. Catches an address cut short, an address that differs
+/// from the one the library computes for the graph, an exactness bit that is
+/// missing, inverted or taken from another row, and a text form that disagrees
+/// with the JSON form or with the classes `bucket` prints.
+#[test]
+fn addresses_prints_the_full_address_and_exactness_of_each_row() {
+    let units = [unit("f", &["add", "mul"]), symmetric_unit("s")];
+    let cli = Cli::with_units("addresses", &units);
+    let policy = HashPolicy::new(RECIPE, Keys::Free).unwrap();
+    // The toy recipe fills `names` and `structure` only, which is what the
+    // `all` facet means for its rows.
+    for (spec, dimensions) in [
+        ("structure", vec![Dimension::Structure]),
+        ("all", vec![Dimension::Names, Dimension::Structure]),
+    ] {
+        let facet = Facet::new(policy.policy_id(), dimensions).unwrap();
+        let expected: Vec<(String, String, bool)> = ["f", "s"]
+            .iter()
+            .map(|name| {
+                let unit = units.iter().find(|unit| unit.name == *name).unwrap();
+                let address = graph_address_with_exactness(&policy, &unit.graph, &facet).unwrap();
+                (
+                    name.to_string(),
+                    address.address.address_digest().to_hex(),
+                    address.exact,
+                )
+            })
+            .collect();
+
+        let json = cli.ok(&["--json", "addresses", "--unit", "toy-fn", "--facet", spec]);
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+        assert_eq!(rows.len(), 2, "{json}");
+        for (row, (name, address, exact)) in rows.iter().zip(&expected) {
+            assert_eq!(row["name"], name.as_str(), "{json}");
+            let printed = row["address"].as_str().unwrap();
+            assert_eq!(printed.len(), 64, "{json}");
+            assert!(
+                printed.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+                "{json}"
+            );
+            assert_eq!(printed, address, "{spec} {name}: {json}");
+            assert_eq!(row["exact"], serde_json::Value::Bool(*exact), "{spec} {name}: {json}");
+            let artifact = row["artifact"].as_str().unwrap();
+            assert!(artifact.starts_with("w:") && artifact.ends_with("units.jsonl"), "{json}");
+        }
+        if spec == "structure" {
+            assert_eq!(
+                expected.iter().map(|(_, _, exact)| *exact).collect::<Vec<_>>(),
+                [true, false],
+                "`f` is rigid and `s` has two indistinguishable nodes"
+            );
+        }
+
+        // The classes `bucket` prints start with the first 16 characters.
+        let bucket = cli.ok(&[
+            "bucket", "--unit", "toy-fn", "--facet", spec, "--min-size", "1",
+        ]);
+        let classes: Vec<&str> = bucket
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        for (name, address, _) in &expected {
+            assert!(
+                classes.contains(&&address[..16]),
+                "{spec} {name}: {} not among the classes of\n{bucket}",
+                &address[..16]
+            );
+        }
+
+        // The text form prints the same values.
+        let text = cli.ok(&["addresses", "--unit", "toy-fn", "--facet", spec]);
+        let mut lines = text.lines();
+        let header: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
+        assert_eq!(header, ["address", "exact", "artifact", "name"], "{text}");
+        lines.next().expect("the rule under the header");
+        for (line, (name, address, exact)) in lines.zip(&expected) {
+            let cells: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(cells.len(), 4, "{text}");
+            assert_eq!(cells[0], address, "{text}");
+            assert_eq!(cells[1], if *exact { "yes" } else { "no" }, "{text}");
+            assert_eq!(cells[3], name, "{text}");
+        }
+    }
+
+    // `--name` keeps the rows with exactly that name, and a name that
+    // matches nothing is an error rather than an empty table.
+    let one = cli.ok(&["--json", "addresses", "--unit", "toy-fn", "--name", "s"]);
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&one).unwrap();
+    assert_eq!(rows.len(), 1, "{one}");
+    assert_eq!(rows[0]["name"], "s", "{one}");
+    let (success, text) = cli.run(&["addresses", "--unit", "toy-fn", "--name", "missing"]);
+    assert!(!success && text.contains("no digest rows"), "{text}");
 }
 
 /// The text of a content subject of `blake3`, media `evm-runtime/1`.
